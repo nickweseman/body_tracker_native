@@ -140,10 +140,10 @@ import Testing
     @Test func aPackageInViewCountsOnce() {
         var seen = Barcode.Suppressor()
         let start = Date(timeIntervalSince1970: 0)
-        #expect(seen.isNew("a", at: start))
+        #expect(seen.isNew("a", at: start) == true)
         #expect((1...40).allSatisfy { !seen.isNew("a", at: start + Double($0) * 0.5) })
-        #expect(seen.isNew("b", at: start + 20))
-        #expect(seen.isNew("a", at: start + 23), "Gone from view for three seconds")
+        #expect(seen.isNew("b", at: start + 20) == true)
+        #expect(seen.isNew("a", at: start + 23) == true, "Gone from view for three seconds")
     }
 
     @Test func armedStateSaysMayWhenItIsAGuess() {

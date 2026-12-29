@@ -157,11 +157,11 @@ import Testing
     @Test func tapsWaitUntilThePhoneHasThem() throws {
         let snapshot = try testSnapshot()
         var watch = WatchStore()
-        #expect(watch.receive(PhoneState(sentAt: at("2026-12-29T12:00:00Z"), paired: true, snapshot: snapshot)))
+        #expect(watch.receive(PhoneState(sentAt: at("2026-12-29T12:00:00Z"), paired: true, snapshot: snapshot)) == true)
         let event = QuickMeals.log(snapshot.usuals.foods[0], slots: snapshot.slots, at: .now)
         watch.log(event)
         #expect(watch.unsent == [event])
-        #expect(!watch.receive(PhoneState(sentAt: at("2026-12-29T11:00:00Z"))), "An older state arriving late")
+        #expect(watch.receive(PhoneState(sentAt: at("2026-12-29T11:00:00Z"))) == false, "An older state arriving late")
         watch.receive(PhoneState(sentAt: at("2026-12-29T12:01:00Z"), paired: true, snapshot: snapshot, handled: [.init(id: event.id, summary: "Oats", refused: false)]))
         #expect(watch.unsent.isEmpty)
         #expect(watch.outcome(of: event.id)?.summary == "Oats")
