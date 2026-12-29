@@ -2,20 +2,18 @@
 # macOS CI only. The phone app and the Watch app in two paired simulators, against the real server code with
 # invented data. The Watch logs a food, logs another, undoes it, eats the planned meal and types a weight
 # (TestScript in ios/Watch/Debug.swift); the server must end up with exactly that.
-# Usage: pair-test.sh <phone app> <watch app> <phone simulator> <watch simulator>
+# Usage: pair-test.sh <phone app> <watch app> <watch simulator>
 set -uo pipefail
 run() { node scripts/run.mjs "$@"; }
 mkdir -p build/shots
-find_sim() { xcrun simctl list devices available | grep -m1 -F "    $1 (" | grep -oE '[0-9A-F-]{36}'; }
-phone=$(find_sim "$3"); watch=$(find_sim "$4")
-echo "phone $phone, watch $watch"
-[ -n "$phone" ] && [ -n "$watch" ] || { xcrun simctl list devices available; echo "FAIL  simulators not found"; exit 1; }
-run 30 xcrun simctl list pairs
-if ! xcrun simctl list pairs | grep -A2 -i "$watch" | grep -qi "$phone"; then
-  pair=$(run 60 xcrun simctl pair "$watch" "$phone") || exit 1
-  echo "pair: $pair"
-  run 60 xcrun simctl pair_activate "$pair" || echo "pair_activate said no; going on"
-fi
+# The Mac comes with pairs, and its Watches cannot be paired again (error 403, the maximum of pairs). So one of
+# those is used: the last one with this Watch, which has the newest system.
+pairs=$(run 60 xcrun simctl list pairs); echo "$pairs"
+uuid='[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}'
+found=$(grep -A1 -F "Watch: $3 (" <<<"$pairs" | grep -v '^--' | tail -2)
+watch=$(grep -F 'Watch:' <<<"$found" | grep -oE "$uuid"); phone=$(grep -F 'Phone:' <<<"$found" | grep -oE "$uuid")
+echo "phone ${phone:-not found}, watch ${watch:-not found}"
+[ -n "$phone" ] && [ -n "$watch" ] || { echo "FAIL  no pair with $3"; exit 1; }
 run 300 xcrun simctl bootstatus "$phone" -b & a=$!
 run 300 xcrun simctl bootstatus "$watch" -b & b=$!
 wait $a && wait $b || { run 30 xcrun simctl list devices booted; echo "FAIL  a simulator did not start"; exit 1; }

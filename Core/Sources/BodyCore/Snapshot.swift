@@ -14,6 +14,17 @@ public struct Snapshot: Codable, Equatable, Sendable {
         public var proteinG: Double
         public var byServing: Bool
 
+        public init(id: UUID, name: String, brand: String? = nil, source: String? = nil, grams: Double, kcal: Double, proteinG: Double, byServing: Bool = false) {
+            self.id = id
+            self.name = name
+            self.brand = brand
+            self.source = source
+            self.grams = grams
+            self.kcal = kcal
+            self.proteinG = proteinG
+            self.byServing = byServing
+        }
+
         public var amountText: String {
             if byServing {
                 let n = grams / 100
@@ -29,6 +40,13 @@ public struct Snapshot: Codable, Equatable, Sendable {
         /// "15:00"
         public var defaultTime: String?
         public var sortOrder: Int
+
+        public init(id: UUID, name: String, defaultTime: String? = nil, sortOrder: Int) {
+            self.id = id
+            self.name = name
+            self.defaultTime = defaultTime
+            self.sortOrder = sortOrder
+        }
     }
 
     public struct Meal: Codable, Equatable, Sendable {
@@ -39,12 +57,26 @@ public struct Snapshot: Codable, Equatable, Sendable {
         public var kcal: Double
         public var proteinG: Double
 
+        public init(date: String, slotId: UUID, slotName: String, items: [String], kcal: Double, proteinG: Double) {
+            self.date = date
+            self.slotId = slotId
+            self.slotName = slotName
+            self.items = items
+            self.kcal = kcal
+            self.proteinG = proteinG
+        }
+
         public var itemsText: String { items.joined(separator: ", ") }
     }
 
     public struct Usuals: Codable, Equatable, Sendable {
         public var version: String
         public var foods: [Food]
+
+        public init(version: String, foods: [Food]) {
+            self.version = version
+            self.foods = foods
+        }
     }
 
     public struct SavedMeal: Codable, Equatable, Sendable, Identifiable {
@@ -53,6 +85,14 @@ public struct Snapshot: Codable, Equatable, Sendable {
         public var slotId: UUID?
         public var kcal: Double
         public var proteinG: Double
+
+        public init(id: UUID, name: String, slotId: UUID? = nil, kcal: Double, proteinG: Double) {
+            self.id = id
+            self.name = name
+            self.slotId = slotId
+            self.kcal = kcal
+            self.proteinG = proteinG
+        }
     }
 
     public struct WeighIn: Codable, Equatable, Sendable {
@@ -61,22 +101,46 @@ public struct Snapshot: Codable, Equatable, Sendable {
         public var measuredOn: String
         public var source: String
         public var readingsThatDay: Int
+
+        public init(weightLb: Double, measuredAt: Date, measuredOn: String, source: String, readingsThatDay: Int = 1) {
+            self.weightLb = weightLb
+            self.measuredAt = measuredAt
+            self.measuredOn = measuredOn
+            self.source = source
+            self.readingsThatDay = readingsThatDay
+        }
     }
 
     public struct Capture: Codable, Equatable, Sendable {
         public var measuredAt: Date
         public var source: String
+
+        public init(measuredAt: Date, source: String) {
+            self.measuredAt = measuredAt
+            self.source = source
+        }
     }
 
     public struct Quarantine: Codable, Equatable, Sendable {
         public var count: Int
         public var prompt: String?
+
+        public init(count: Int, prompt: String? = nil) {
+            self.count = count
+            self.prompt = prompt
+        }
     }
 
     public struct Health: Codable, Equatable, Sendable {
         public var writesOn: Bool
         public var pending: Int
         public var oldestPendingAt: Date?
+
+        public init(writesOn: Bool, pending: Int, oldestPendingAt: Date? = nil) {
+            self.writesOn = writesOn
+            self.pending = pending
+            self.oldestPendingAt = oldestPendingAt
+        }
     }
 
     public var version: Int
@@ -97,6 +161,28 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var quarantine: Quarantine
     public var pendingApprovals: Int
     public var health: Health
+
+    public init(version: Int, cursor: Int, generatedAt: Date, date: String, targets: Targets, days: [DayTotals], slots: [Slot],
+                planned: [Meal], lastMeal: Meal?, yesterday: [Meal], usuals: Usuals, savedMeals: [SavedMeal], lastWeighIn: WeighIn?,
+                lastCapture: Capture?, quarantine: Quarantine, pendingApprovals: Int, health: Health) {
+        self.version = version
+        self.cursor = cursor
+        self.generatedAt = generatedAt
+        self.date = date
+        self.targets = targets
+        self.days = days
+        self.slots = slots
+        self.planned = planned
+        self.lastMeal = lastMeal
+        self.yesterday = yesterday
+        self.usuals = usuals
+        self.savedMeals = savedMeals
+        self.lastWeighIn = lastWeighIn
+        self.lastCapture = lastCapture
+        self.quarantine = quarantine
+        self.pendingApprovals = pendingApprovals
+        self.health = health
+    }
 
     /// nil when the snapshot is too old to know anything about that day.
     public func glance(on day: String) -> Glance? {

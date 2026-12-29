@@ -48,7 +48,7 @@ struct HealthView: View {
 
     private func step(_ n: Int, _ text: String, done: Bool) -> some View {
         HStack {
-            Image(systemName: done ? "checkmark.circle.fill" : "\(n).circle").foregroundStyle(done ? Theme.accent : .secondary)
+            Image(systemName: done ? "checkmark.circle.fill" : "\(n).circle").foregroundStyle(done ? Theme.accent : Color.secondary)
             Text(text).foregroundStyle(.primary)
             Spacer()
             if done { Text("Asked").font(.footnote).foregroundStyle(.secondary) }
@@ -71,7 +71,9 @@ struct HealthView: View {
                 Toggle("Write to Apple Health", isOn: Binding(
                     get: { status.writesOn },
                     set: { on in
-                        if !on { Task { await health.change(.init(healthWrites: false)) } } else { asksToAccept = true }
+                        asksToAccept = on
+                        guard !on else { return }
+                        Task { await health.change(.init(healthWrites: false)) }
                     }
                 )).disabled(!health.askedToWrite)
             } header: { Text("One writer") } footer: {

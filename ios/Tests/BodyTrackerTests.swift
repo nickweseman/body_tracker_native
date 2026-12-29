@@ -77,7 +77,7 @@ final class BodyTrackerTests: XCTestCase {
         try XCTUnwrap(image.jpegData(compressionQuality: 0.9)).write(to: file)
         try ShareQueue.add(XCTUnwrap(Photo.small(file)))
         XCTAssertEqual(ShareQueue.count, 1)
-        let small = try XCTUnwrap(ShareQueue.take().flatMap(UIImage.init))
+        let small = try XCTUnwrap(ShareQueue.take().flatMap { UIImage(data: $0) })
         XCTAssertEqual(small.size.width * small.scale, 1600)
         XCTAssertNil(ShareQueue.take())
     }
@@ -120,7 +120,7 @@ final class BodyTrackerTests: XCTestCase {
             (.systemSmall, "small", CGSize(width: 170, height: 170)), (.systemMedium, "medium", CGSize(width: 364, height: 170)), (.systemLarge, "large", CGSize(width: 364, height: 382)),
             (.accessoryRectangular, "lock-rectangular", CGSize(width: 190, height: 90)), (.accessoryCircular, "lock-circular", CGSize(width: 90, height: 90)),
         ]
-        let states = ["now": DemoData.snapshot(at: .now), "stale": DemoData.snapshot(at: .now.addingTimeInterval(-14 * 3600)), "empty": nil]
+        let states: [(String, Snapshot?)] = [("now", DemoData.snapshot(at: .now)), ("stale", DemoData.snapshot(at: .now.addingTimeInterval(-14 * 3600))), ("empty", nil)]
         for (family, name, size) in sizes {
             for (state, snapshot) in states {
                 try picture("widget-\(name)-\(state)", TodayView(entry: GlanceEntry(date: .now, snapshot: snapshot), forced: family), size)

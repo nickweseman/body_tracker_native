@@ -90,29 +90,34 @@ jobs:
       - name: Start the simulator and the test server
         timeout-minutes: 8
         run: |
-          node scripts/run.mjs 30 xcrun simctl list devices available | grep -E 'iPhone|--' || true
+          node scripts/run.mjs 60 xcrun simctl list devices available > build/devices.log
+          grep -E 'iPhone|--' build/devices.log
+          # The Mac has one of each name per iOS version; the newest comes last. From here on only its ID is used.
+          id=$(grep -F "    $PHONE (" build/devices.log | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
+          echo "PHONE_ID=$id" >> "$GITHUB_ENV"
           node scripts/backend.mjs > build/backend.log 2>&1 &
-          node scripts/run.mjs 240 xcrun simctl bootstatus "$PHONE" -b
+          node scripts/run.mjs 240 xcrun simctl bootstatus "$id" -b
           for i in $(seq 1 180); do curl -sf http://127.0.0.1:8791/status && break; sleep 1; done
           curl -sf http://127.0.0.1:8791/entries || { cat build/backend.log; exit 1; }
       - name: Build
+        id: build
         run: |
           set -o pipefail
           node scripts/run.mjs 1080 xcodebuild build-for-testing -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
-            -destination "platform=iOS Simulator,name=$PHONE" 2>&1 | tee build/build.log \
+            -destination "platform=iOS Simulator,id=$PHONE_ID" 2>&1 | tee build/build.log \
             | grep --line-buffered -E '^[0-9:]+ |error:|\*\* ' || { grep -B2 -A6 'error:' build/build.log | head -120; exit 1; }
       - name: Tests inside the app, and widget pictures
         run: |
           set -o pipefail
           node scripts/run.mjs 600 xcodebuild test -project BodyTracker.xcodeproj -scheme BodyTrackerTests -derivedDataPath build/dd \
-            -destination "platform=iOS Simulator,name=$PHONE" -parallel-testing-enabled NO -resultBundlePath build/unit.xcresult 2>&1 | tee build/unit.log \
+            -destination "platform=iOS Simulator,id=$PHONE_ID" -parallel-testing-enabled NO -resultBundlePath build/unit.xcresult 2>&1 | tee build/unit.log \
             | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -60 build/unit.log; exit 1; }
       - name: Tests of the screens
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
           node scripts/run.mjs 1200 xcodebuild test-without-building -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
-            -destination "platform=iOS Simulator,name=$PHONE" -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$PHONE_ID" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 \
             -resultBundlePath build/screens.xcresult 2>&1 | tee build/screens.log \
             | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -60 build/screens.log; exit 1; }
@@ -146,6 +151,7 @@ jobs:
           brew install --quiet xcodegen
           xcodegen
       - name: Build both apps
+        id: build
         run: |
           set -o pipefail
           node scripts/run.mjs 30 xcrun simctl list devices available | grep -iE 'watch|iphone 17' || true
@@ -155,9 +161,9 @@ jobs:
           build BodyTrackerWatch watchOS 720
           build BodyTracker iOS 1080
       - name: Watch screenshots (40 mm, the smallest)
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 12
-        run: bash scripts/watch-shots.sh build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 2>&1 | tee build/watch-shots.log
+        run: set -o pipefail; bash scripts/watch-shots.sh build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 2>&1 | tee build/watch-shots.log
       - uses: actions/upload-artifact@v7 # before the step that can hang
         if: always()
         with:
@@ -166,12 +172,12 @@ jobs:
             build/shots
             build/*.log
       - name: Watch and phone together (paired simulators)
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           set -o pipefail
           bash scripts/pair-test.sh build/BodyTracker/Build/Products/Debug-iphonesimulator/BodyTracker.app \
-            build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 'iPhone 17 Pro' 'Apple Watch Series 11 (46mm)' 2>&1 | tee build/pair.log
+            build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 'Apple Watch Series 11 (46mm)' 2>&1 | tee build/pair.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:

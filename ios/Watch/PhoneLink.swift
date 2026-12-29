@@ -1,4 +1,5 @@
 import BodyCore
+import Combine
 import WatchConnectivity
 import WatchKit
 import WidgetKit
@@ -60,9 +61,9 @@ final class PhoneLink: NSObject, ObservableObject {
     private func sync() {
         var message: [String: Any] = [WatchMessage.requestKey: "state"]
         if !store.unsent.isEmpty { message[WatchMessage.eventsKey] = WatchMessage.encode(store.unsent) }
-        // Wakes the app on the iPhone.
-        WCSession.default.sendMessage(message, replyHandler: { [weak self] reply in self?.receive(reply) },
-                                      errorHandler: { [weak self] _ in Task { @MainActor in self?.sendLater() } })
+        // Wakes the app on the iPhone. Both answers come on a queue of WatchConnectivity.
+        WCSession.default.sendMessage(message, replyHandler: { @Sendable [weak self] reply in self?.receive(reply) },
+                                      errorHandler: { @Sendable [weak self] _ in Task { @MainActor in self?.sendLater() } })
     }
 
     /// watchOS keeps this and delivers it when the iPhone is near again, also with this app closed.

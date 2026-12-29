@@ -3,7 +3,7 @@
 set -uo pipefail
 run() { node scripts/run.mjs "$@"; }
 mkdir -p build/shots
-id=$(xcrun simctl list devices available | grep -m1 -F 'SE 3 (40mm)' | grep -oE '[0-9A-F-]{36}')
+id=$(run 60 xcrun simctl list devices available | grep -m1 -F 'SE 3 (40mm)' | grep -oE '[0-9A-F-]{36}')
 [ -n "$id" ] || { echo "No 40 mm Watch simulator"; exit 1; }
 run 240 xcrun simctl bootstatus "$id" -b || exit 1
 run 90 xcrun simctl install "$id" "$1" || exit 1

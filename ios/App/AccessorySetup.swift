@@ -1,11 +1,12 @@
 import AccessorySetupKit
 import BodyCore
+import Combine
 import CoreBluetooth
 import UIKit
 
 /// The only way a force-quit app is started again by the scale (iOS 26 and later). Off unless the build has the
 /// Info.plist flag: whether the picker finds the scale in the seconds it is awake can only be tried on a phone.
-/// The flagged build is made from the same archive (scripts/variants.mjs).
+/// The flagged build is made from the same archive (scripts/package.mjs).
 @MainActor
 final class AccessorySetup: ObservableObject {
     static let isEnabled = Bundle.main.object(forInfoDictionaryKey: "BTAccessorySetupEnabled") as? Bool ?? false

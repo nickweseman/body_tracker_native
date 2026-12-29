@@ -58,8 +58,8 @@ final class HealthSync: ObservableObject {
         set { defaults.set(newValue, forKey: "healthAskedRead"); objectWillChange.send() }
     }
 
-    private static func quantity(_ type: HealthType) -> HKQuantityType { HKQuantityType(HKQuantityTypeIdentifier(rawValue: type.identifier)) }
-    private static func unit(_ type: HealthType) -> HKUnit {
+    nonisolated private static func quantity(_ type: HealthType) -> HKQuantityType { HKQuantityType(HKQuantityTypeIdentifier(rawValue: type.identifier)) }
+    nonisolated private static func unit(_ type: HealthType) -> HKUnit {
         switch type {
         case .energy: .kilocalorie()
         case .weight: .gramUnit(with: .kilo)
@@ -73,15 +73,20 @@ final class HealthSync: ObservableObject {
     private static let heart = HKQuantityType(.restingHeartRate), sleep = HKCategoryType(.sleepAnalysis), workout = HKWorkoutType.workoutType()
     private static let activity: [HKSampleType] = [steps, active, basal, heart, sleep, workout]
     /// Food kinds are read only to see whether another app writes them too, and to check this app's own totals.
-    private static let readable: Set<HKObjectType> = Set(activity + HealthType.standard.map(quantity))
+    private static let readable: Set<HKObjectType> = {
+        var types: [HKObjectType] = activity
+        for type in HealthType.standard { types.append(quantity(type)) }
+        return Set(types)
+    }()
 
     private var optionalTypes: [HealthType] { (status?.optionalWrites ?? []).compactMap(HealthType.init) }
 
     /// First step: writing food and weight, nothing else.
     func askToWrite(also optional: [HealthType] = []) async {
         guard Self.isAvailable else { return }
+        let types: [HKSampleType] = (HealthType.standard + optional).map { Self.quantity($0) }
         do {
-            try await store.requestAuthorization(toShare: Set((HealthType.standard + optional).map(Self.quantity)), read: [])
+            try await store.requestAuthorization(toShare: Set(types), read: [])
             askedToWrite = true
             problem = nil
         } catch { problem = error.localizedDescription }
@@ -210,13 +215,13 @@ final class HealthSync: ObservableObject {
         }
     }
 
-    static func sample(_ s: HealthPlan.Sample) -> HKQuantitySample {
+    nonisolated static func sample(_ s: HealthPlan.Sample) -> HKQuantitySample {
         HKQuantitySample(type: quantity(s.id.type), quantity: HKQuantity(unit: unit(s.id.type), doubleValue: s.value), start: s.at, end: s.at, metadata: [
             HKMetadataKeySyncIdentifier: s.id.text, HKMetadataKeySyncVersion: s.version,
         ])
     }
 
-    private static func own(_ id: SyncID) -> NSPredicate {
+    nonisolated private static func own(_ id: SyncID) -> NSPredicate {
         NSCompoundPredicate(andPredicateWithSubpredicates: [
             HKQuery.predicateForObjects(from: HKSource.default()),
             HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncIdentifier, operatorType: .equalTo, value: id.text),
@@ -297,10 +302,12 @@ final class HealthSync: ObservableObject {
                 else if type == .weight { removedWeights.append(object.uuid.uuidString.lowercased()) }
             }
             guard type == .weight else { continue }
-            weights = change.added.compactMap { $0 as? HKQuantitySample }.filter { $0.sourceRevision.source != HKSource.default() }.map {
-                .init(externalId: $0.uuid.uuidString.lowercased(), weightKg: $0.quantity.doubleValue(for: .gramUnit(with: .kilo)),
-                      measuredAt: $0.startDate, sourceName: $0.sourceRevision.source.name, bundleId: $0.sourceRevision.source.bundleIdentifier)
-            }.filter { (20...400).contains($0.weightKg) }
+            for case let sample as HKQuantitySample in change.added where sample.sourceRevision.source != HKSource.default() {
+                let kg = sample.quantity.doubleValue(for: .gramUnit(with: .kilo)), source = sample.sourceRevision.source
+                guard (20...400).contains(kg) else { continue }
+                weights.append(HealthUpload.Weight(externalId: sample.uuid.uuidString.lowercased(), weightKg: kg, measuredAt: sample.startDate,
+                                                   sourceName: source.name, bundleId: source.bundleIdentifier))
+            }
         }
         var existing = Set<SyncID>()
         for id in Set(reported) {
@@ -366,13 +373,13 @@ final class HealthSync: ObservableObject {
         let nights = Sleep.nights(sleep.map { .init(start: $0.startDate, end: $0.endDate) }).filter { $0.date >= firstNight }
         let heart = try await HKSampleQueryDescriptor(predicates: [.quantitySample(type: Self.heart, predicate: since(start))], sortDescriptors: []).result(for: store)
         let workouts = try await HKSampleQueryDescriptor(predicates: [.workout(since(start))], sortDescriptors: []).result(for: store)
-        return metrics + HealthUpload.metrics(
-            nights: nights,
-            heart: RestingHeartRate.daily(heart.map { ($0.startDate, $0.quantity.doubleValue(for: .count().unitDivided(by: .minute()))) }),
-            workouts: WorkoutRecord.unique(workouts.map {
-                WorkoutRecord(id: $0.uuid, activity: Int($0.workoutActivityType.rawValue), start: $0.startDate, duration: $0.duration,
-                              fromWatch: $0.sourceRevision.productType?.hasPrefix("Watch") ?? false, source: $0.sourceRevision.source.name)
-            }))
+        let perMinute = HKUnit.count().unitDivided(by: .minute())
+        let beats = heart.map { (at: $0.startDate, bpm: $0.quantity.doubleValue(for: perMinute)) }
+        let records = workouts.map {
+            WorkoutRecord(id: $0.uuid, activity: Int($0.workoutActivityType.rawValue), start: $0.startDate, duration: $0.duration,
+                          fromWatch: $0.sourceRevision.productType?.hasPrefix("Watch") ?? false, source: $0.sourceRevision.source.name)
+        }
+        return metrics + HealthUpload.metrics(nights: nights, heart: RestingHeartRate.daily(beats), workouts: WorkoutRecord.unique(records))
     }
 
     /// Health's own total per day, which counts steps recorded by both phone and Watch once.
@@ -474,8 +481,9 @@ final class HealthSync: ObservableObject {
             line(try await read().isEmpty, "delete it")
         } catch { line(false, "sample: \(error.localizedDescription)") }
         do {
-            let parts = [HealthPlan.Sample(id: id, version: 1, value: 1, at: at), .init(id: SyncID(entity: id.entity, type: .protein), version: 1, value: 1, at: at)].map(Self.sample)
-            let meal = HKCorrelation(type: HKCorrelationType(.food), start: at, end: at, objects: Set(parts), metadata: [HKMetadataKeyFoodType: "Test"])
+            let parts: Set<HKSample> = [Self.sample(.init(id: id, version: 1, value: 1, at: at)),
+                                        Self.sample(.init(id: SyncID(entity: id.entity, type: .protein), version: 1, value: 1, at: at))]
+            let meal = HKCorrelation(type: HKCorrelationType(.food), start: at, end: at, objects: parts, metadata: [HKMetadataKeyFoodType: "Test"])
             try await store.save(meal)
             try await store.delete(meal)
             let left = try await read().count

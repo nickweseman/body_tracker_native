@@ -17,6 +17,7 @@ struct BodyTrackerWatchApp: App {
     }
 }
 
+@MainActor
 final class WatchDelegate: NSObject, WKApplicationDelegate {
     func applicationDidFinishLaunching() { PhoneLink.shared.launch() }
     func applicationDidBecomeActive() { PhoneLink.shared.becameActive() }
@@ -67,12 +68,12 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 1) {
                 if let glance = entry.glance {
                     Text(glance.proteinText).font(.title3.bold()).foregroundStyle(green)
-                    Text("\(glance.kcalText)\(glance.kcalLeft < 0 ? "" : " kcal")").font(.headline).foregroundStyle(glance.kcalLeft < 0 ? .orange : .primary)
+                    Text("\(glance.kcalText)\(glance.kcalLeft < 0 ? "" : " kcal")").font(.headline).foregroundStyle(glance.kcalLeft < 0 ? Color.orange : Color.primary)
                     if let before = glance.beforePlannedText { Text(before).font(.caption2).foregroundStyle(.secondary) }
                     ProgressView(value: glance.weekFraction).tint(glance.weekSpent ? .orange : green)
                     Text(glance.weekText).font(.caption2).foregroundStyle(.secondary)
                 } else { Text("Open the app on your iPhone to update.") }
-                Text("\(entry.isStale ? "Old: " : "")as of \(entry.updatedText)").font(.caption2).foregroundStyle(entry.isStale ? .orange : .secondary)
+                Text("\(entry.isStale ? "Old: " : "")as of \(entry.updatedText)").font(.caption2).foregroundStyle(entry.isStale ? Color.orange : Color.secondary)
             }
             .listRowBackground(Color.clear)
         }
@@ -88,7 +89,7 @@ struct MainView: View {
                     Label(answer.summary ?? "Not logged", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 } else {
                     Label(answer?.summary ?? (answer == nil ? "Waiting for iPhone" : "On iPhone, waiting for the server"),
-                          systemImage: answer?.summary == nil ? "clock" : "checkmark").foregroundStyle(answer?.summary == nil ? .secondary : green)
+                          systemImage: answer?.summary == nil ? "clock" : "checkmark").foregroundStyle(answer?.summary == nil ? Color.secondary : green)
                 }
             } else if !phone.store.unsent.isEmpty {
                 Label("Waiting for iPhone", systemImage: "clock").foregroundStyle(.secondary)

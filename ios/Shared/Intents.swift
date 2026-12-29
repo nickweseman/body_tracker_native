@@ -2,6 +2,7 @@ import AppIntents
 import BodyCore
 import CoreSpotlight
 import Foundation
+import UniformTypeIdentifiers
 import WidgetKit
 
 /// Compiled into the app and the widgets: buttons run in the widget's process, Shortcuts and Siri in the app's.
@@ -71,8 +72,8 @@ struct LogFoodIntent: AppIntent {
         guard let snapshot = Hub.snapshots.load(), var usual = snapshot.usuals.foods.first(where: { $0.id.uuidString == food.id })
         else { throw IntentError.notReady }
         if let grams { usual.grams = grams }
-        let event = QuickMeals.log(usual, slots: snapshot.slots, at: .now)
-        return .result(dialog: "\(try await Hub.log(event))")
+        let answer = try await Hub.log(QuickMeals.log(usual, slots: snapshot.slots, at: .now))
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -87,7 +88,8 @@ struct LogTextIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let when = MealTime.assign(at: .now, slots: Hub.snapshots.load()?.slots ?? [])
-        return .result(dialog: "\(try await Hub.log(Event(.voice(text), date: when.date, slot: when.slot)))")
+        let answer = try await Hub.log(Event(.voice(text), date: when.date, slot: when.slot))
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -101,7 +103,8 @@ struct LogWeightIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Log \(\.$pounds) lb") }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(try await Hub.log(Event(.weight(lb: pounds, at: .now, source: .intent), date: Hub.today)))")
+        let answer = try await Hub.log(Event(.weight(lb: pounds, at: .now, source: .intent), date: Hub.today))
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -141,7 +144,8 @@ struct EatPlannedIntent: AppIntent {
         guard let meal = slot == nil ? meals.first : meals.first(where: { $0.slotId.uuidString == slot }) else {
             return .result(dialog: "Nothing is planned.")
         }
-        return .result(dialog: "\(try await Hub.log(QuickMeals.eat(meal)))")
+        let answer = try await Hub.log(QuickMeals.eat(meal))
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -169,7 +173,8 @@ struct RepeatMealIntent: AppIntent {
             WidgetCenter.shared.reloadAllTimelines()
             throw IntentError.message("That is not the last meal any more. Look again.")
         }
-        return .result(dialog: "\(try await Hub.log(QuickMeals.again(meal, slots: snapshot.slots, at: .now)))")
+        let answer = try await Hub.log(QuickMeals.again(meal, slots: snapshot.slots, at: .now))
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -182,7 +187,8 @@ struct UndoIntent: AppIntent {
         guard let row = try Hub.outbox().lastUndoable() else { return .result(dialog: "There is nothing to undo.") }
         try Hub.outbox().undo(row.id)
         _ = try? await Hub.sync(timeout: 8)
-        return .result(dialog: "\(row.event.title(in: Hub.snapshots.load())) undone.")
+        let title = row.event.title(in: Hub.snapshots.load())
+        return .result(dialog: "\(title) undone.")
     }
 }
 

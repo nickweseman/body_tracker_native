@@ -29,7 +29,7 @@ final class WatchLink: NSObject {
         let outbox = try? Hub.outbox()
         let handled = ids.compactMap { id -> PhoneState.Handled? in
             guard let row = try? outbox?.row(id) else { return nil }
-            return .init(id: id, summary: row.state == .waiting ? nil : row.message, refused: row.state == .refused)
+            return PhoneState.Handled(id: id, summary: row.state == .waiting ? nil : row.message, refused: row.state == .refused)
         }
         return PhoneState(paired: Vault.isPaired, snapshot: Hub.shown(), handled: handled)
     }

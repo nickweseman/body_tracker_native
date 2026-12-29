@@ -29,7 +29,7 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(abs(glance.kcalLeft).formatted()).font(.system(size: 30, weight: .bold, design: .rounded))
-                    .foregroundStyle(glance.kcalLeft < 0 ? .orange : .primary)
+                    .foregroundStyle(glance.kcalLeft < 0 ? Color.orange : Color.primary)
                 Text(glance.kcalLeft < 0 ? "over" : "left").font(.caption).foregroundStyle(.secondary)
             }
             if let before = glance.beforePlannedText { Text(before).font(.caption2).foregroundStyle(.secondary) }
@@ -41,7 +41,13 @@ struct TodayView: View {
 
     private func week(_ glance: Glance) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ProgressView(value: glance.weekFraction).tint(glance.weekSpent ? .orange : Self.green)
+            // Drawn here: a ProgressView is a system control, which the tests' pictures leave out.
+            Capsule().fill(.white.opacity(0.15)).frame(height: 4).overlay {
+                GeometryReader { box in
+                    Capsule().fill(glance.weekSpent ? Color.orange : Self.green).frame(width: box.size.width * min(1, max(0, glance.weekFraction)))
+                }
+            }
+            .accessibilityHidden(true)
             Text(glance.weekText).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
     }

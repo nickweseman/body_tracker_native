@@ -26,7 +26,7 @@ final class ShareViewController: UIViewController {
         let items = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
             .filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.prefix(3)
         var saved = 0
-        for item in items where await save(item) { saved += 1 }
+        for item in items { if await save(item) { saved += 1 } }
         label.text = AppGroup.id == nil ? "This copy of the app cannot take photos from other apps: its App Group is missing."
             : saved == 0 ? "That photo could not be read." : "Saved.\nOpen Body Tracker to look at the meal."
         try? await Task.sleep(for: .seconds(saved == 0 ? 2.5 : 1.1))

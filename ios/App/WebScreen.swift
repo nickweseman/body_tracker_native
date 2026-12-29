@@ -95,11 +95,14 @@ final class BodyTrackerPlugin: CAPPlugin, CAPBridgedPlugin {
         switch event {
         case .connecting: return ["kind": "state", "status": "connecting"]
         case let .connected(name): return ["kind": "state", "status": "connected", "name": name ?? "Food scale"]
-        case let .disconnected(error): return ["kind": "state", "status": "disconnected"].merging(error.map { ["error": $0] } ?? [:]) { $1 }
+        case let .disconnected(error):
+            var message: [String: Any] = ["kind": "state", "status": "disconnected"]
+            if let error { message["error"] = error }
+            return message
         case let .measurement(m):
-            return ["kind": "measurement", "measurement": [
-                "raw": m.raw, "value": m.value, "unitCode": m.unitCode, "unit": m.unit, "grams": m.grams ?? NSNull(), "settled": m.settled,
-            ] as [String: Any]]
+            let grams: Any = m.grams.map { $0 as Any } ?? NSNull()
+            let measurement: [String: Any] = ["raw": m.raw, "value": m.value, "unitCode": m.unitCode, "unit": m.unit, "grams": grams, "settled": m.settled]
+            return ["kind": "measurement", "measurement": measurement]
         }
     }
 
@@ -151,7 +154,7 @@ final class BodyTrackerPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func foodScale(_ call: CAPPluginCall) {
         let on = call.getBool("on") ?? false
         onMain {
-            on ? ScaleCentral.shared.startFood() : ScaleCentral.shared.stopFood()
+            if on { ScaleCentral.shared.startFood() } else { ScaleCentral.shared.stopFood() }
             // Nobody touches the screen while cooking.
             UIApplication.shared.isIdleTimerDisabled = on
             call.resolve()

@@ -92,7 +92,7 @@ final class AppModel: ObservableObject {
     /// iOS decides if and when. It only makes sooner what the next opening does anyway.
     private func scheduleRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshTask)
-        request.earliestBeginDate = .now.addingTimeInterval(30 * 60)
+        request.earliestBeginDate = Date.now.addingTimeInterval(30 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
 
@@ -216,7 +216,7 @@ final class AppModel: ObservableObject {
     func signOut() async {
         struct Empty: Codable {}
         struct Answer: Decodable { var ok: Bool }
-        let _: Answer? = try? await Hub.api().send("POST", "/v1/native/unpair", Empty())
+        _ = try? await Hub.api().send("POST", "/v1/native/unpair", Empty(), as: Answer.self)
         unpaired()
         Hub.snapshots.clear()
         reload()

@@ -47,7 +47,7 @@ final class ScaleCentral: NSObject, ObservableObject {
     private let defaults = UserDefaults.standard
 
     private override init() {
-        armed = defaults.data(forKey: Self.armedKey).flatMap { try? JSONDecoder().decode(Armed.self, from: $0) } ?? Armed()
+        armed = UserDefaults.standard.data(forKey: Self.armedKey).flatMap { try? JSONDecoder().decode(Armed.self, from: $0) } ?? Armed()
         super.init()
         armed.paired = bodyID != nil
     }
@@ -104,7 +104,8 @@ final class ScaleCentral: NSObject, ObservableObject {
         start()
         live = nil
         isSearching = true
-        if isOn { bodyID == nil ? updateScan() : arm() }
+        guard isOn else { return }
+        if bodyID == nil { updateScan() } else { arm() }
     }
 
     func endWeighing() {
@@ -128,7 +129,7 @@ final class ScaleCentral: NSObject, ObservableObject {
         let wanted = (isSearching && bodyID == nil) || (foodWanted && food?.state != .connected)
         // Neither scale is known to advertise its services, so names are compared. That works only in the
         // foreground, which is the only time this runs.
-        wanted ? central?.scanForPeripherals(withServices: nil) : central?.stopScan()
+        if wanted { central?.scanForPeripherals(withServices: nil) } else { central?.stopScan() }
     }
 
     private func discover(_ peripheral: CBPeripheral) {
@@ -189,7 +190,7 @@ final class ScaleCentral: NSObject, ObservableObject {
         if food == nil, let foodID { food = central?.retrievePeripherals(withIdentifiers: [foodID]).first }
         if let food {
             food.delegate = self
-            food.state == .connected ? food.discoverServices([Self.foodService]) : central?.connect(food)
+            if food.state == .connected { food.discoverServices([Self.foodService]) } else { central?.connect(food) }
         }
         updateScan()
     }

@@ -29,7 +29,7 @@ enum Hub {
     @discardableResult
     static func sync(timeout: TimeInterval = 20) async throws -> Sync.Report {
         guard Vault.isPaired else { throw APIError.unpaired }
-        let api = api(timeout: timeout), day = today
+        let api = Self.api(timeout: timeout), day = today
         do {
             var report = try await Sync(outbox: outbox(), api: api).drain(snapshotFor: day)
             if report.snapshot == nil { report.snapshot = try await api.snapshot(for: day) }
@@ -82,7 +82,7 @@ enum Hub {
     static func takeOpenRequest() -> Screen? {
         defer { AppGroup.defaults.removeObject(forKey: "open") }
         guard let at = AppGroup.defaults.object(forKey: "openAt") as? Date, Date.now.timeIntervalSince(at) < 60 else { return nil }
-        return AppGroup.defaults.string(forKey: "open").flatMap(Screen.init)
+        return AppGroup.defaults.string(forKey: "open").flatMap(Screen.init(rawValue:))
     }
 }
 

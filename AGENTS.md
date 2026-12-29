@@ -3,53 +3,42 @@
 Native iPhone and Apple Watch companion for Body Tracker, a self-hosted calorie and weight tracker
 (`calorie_tracker`). For one user. Read `SPEC.md` first: it is the contract, all 17 decisions in §14 are approved.
 
-## Status (as of 2026-12-29, 13:00 Chicago)
+## Status (as of 2026-12-29, 13:45 Chicago)
 
 **The user's instruction for this build:** Phases 0 to 3 in one go, no sign-off per phase, no check-ins, no device
 sessions. The user checks everything at the end (`docs/end-check.md`). This overrides the usual stop at each phase.
 
-- **Written, not yet compiled:** everything under `ios/` (app, widget and controls, share sheet, Watch app and
-  complications, unit and UI tests), `project.yml`, `scripts/{package,inspect-ipa,run}.mjs`,
-  `scripts/{watch-shots,pair-test}.sh`. No Mac has seen any of it. Expect compile errors.
-- **Green on Linux at a7cbbb3:** `core` (all Core tests), `contract` (8 of 8, including pg_dump backup, rollback and
-  restore), `web` (10 of 10 bridge tests).
+- **Not proven to compile:** everything under `ios/`. A Mac has only got as far as `ios/Glance/DemoData.swift` (be3dc9b).
+  That error, and everything a full read-through found, is fixed in the commit with this text. More errors are likely.
+- **Tests:** `core` and `contract` (8 of 8) passed on Linux at a7cbbb3; Core has since gained public initializers that no
+  compiler has seen. On the laptop with this commit: bridge 10 of 10, contract 7 of 7 (backup and rollback needs Docker, CI only).
 - **Server part:** `calorie_tracker`, branch `native-backend`, pushed at 944fccb (the commit in
-  `web/UPSTREAM_COMMIT`). 512 of 512 tests, typecheck and build passed on the laptop. NOT merged, NOT deployed, off unless
+  `web/UPSTREAM_COMMIT`). 512 of 512 tests on the laptop (`scripts/server-tests.mjs`). NOT merged, NOT deployed, off unless
   `NATIVE_ENABLED=true`. It stays that way until the end check. Leave its branch `today-add-speed` alone.
 - **Nothing is proven on a device.** `master` here has only the setup commit.
 
 ## Where work picks up next
 
-**GitHub state when this was written:**
+`ci-build` was pushed once with the commit that holds this text; its two runs (iOS and Tests) are the ones to read. The user
+or their assistant watches GitHub and says when they are done: start no watcher.
 
-| Run | Branch, commit | State |
-| --- | --- | --- |
-| 52589736319 (iOS) | `ci-build` be3dc9b | `web` passed. `watch-simulator` FAILED at "Build both apps" (real compile errors, below). `ipa` and `phone-simulator` queued for a Mac |
-| 52589735694 (Tests) | `ci-build` be3dc9b | `core` FAILED: two mutating calls inside `#expect` in StaleStateTests, fixed in a7cbbb3. `server` running |
-| 52590103580 (Tests) | `linux-only` a7cbbb3 | `core`, `contract`, `web` passed. `server` running |
+What the last runs showed, and what this commit changed (none of it seen by a Mac yet):
 
-`ci-build` is **ahead of GitHub on purpose**: a7cbbb3 and the commit with this text are local only. A push to `ci-build`
-starts a new Mac run at the back of the queue.
+- iOS run 52589736319: `DemoData.swift` used initializers that are internal to `BodyCore`; they are public now. `ipa` and
+  `phone-simulator` never got a Mac, so nothing is known about them.
+- `simctl pair` said no (error 403): the Mac's Watches come paired. `pair-test.sh` now takes the newest existing pair with the
+  Watch it is given. The phone in it is an iPhone 17 Pro Max.
+- The later steps of a simulator job run only if its build passed. The phone job picks one simulator by ID, because the Mac has
+  two named "iPhone 17".
+- Tests run 52590103580, `server` over 15 minutes: a **hang**, not slowness. CI never ran the migrations, so the first
+  `before()` failed, its database connection stayed open and the process never ended. `scripts/server-tests.mjs` migrates one
+  database per part, runs four parts at once (under a minute on the laptop) and has limits per test and per part.
 
-**Known failure, not fixed yet:** `ios/Glance/DemoData.swift` (lines 11 to 28) does not compile: "missing argument for
-parameter 'from'". Its `Snapshot` types are built with memberwise initializers, which are internal to the `BodyCore`
-package. Give them public initializers in `Core/Sources/BodyCore/Snapshot.swift`, or decode the demo data from JSON. The
-file is DEBUG only, so `phone-simulator` will fail the same way, while `ipa` (Release) may get further. The build stopped at
-the first target with errors, so more will follow. The later steps of that job then failed only because there was no app
-to install; let them run only if the build passed. **Second known failure:** `scripts/pair-test.sh`
-cannot pair iPhone 17 Pro with Series 11: one of them already has its maximum of pairs. The runner's image comes with pairs
-(`simctl list pairs`, in the log of job 162728041297): use one of those instead of making one.
-
-1. Read run 52589736319: `node scripts/ci-why.mjs 52589736319`, then
-   `gh run view 52589736319 --log-failed` and `gh run download 52589736319 -D build/ci`. A job that never got a machine is run
-   again; a timeout is read, never requeued.
-2. Look at the `server` job (calorie_tracker's own suite, one process, limit 15 minutes). It had run about 10 minutes, while
-   the same suite takes about 30 seconds on the laptop in four parts with a database each. It has never finished in CI: find
-   out whether it hangs or is only slow, and split it if so.
-3. Fix all compile errors from all three Mac jobs in one batch. A read-through of `ios/` by a second reader was started and
-   stopped before it reported, so there are no findings from it; worth doing before the next push. Then push `ci-build` once.
-   Linux tests alone can be tried without touching the Mac queue: `git push origin HEAD:linux-only` (delete that branch at
-   the end).
+1. Read the new runs: `node scripts/ci-why.mjs <run>`, `gh run view <run> --log-failed`, `gh run download <run> -D build/ci`.
+   A job that never got a machine is run again; a timeout is read, never requeued.
+2. Fix all compile errors from all three Mac jobs in one batch, then push `ci-build` once. Linux tests alone can be tried
+   without touching the Mac queue: `git push origin HEAD:linux-only` (delete that branch at the end).
+3. Watch for: does `app.open(URL)` in the UI tests start the app again (it would reset it through `BT_RESET`)?
 4. When green: read `ipa-report.txt`, look at every screenshot (label them simulator), set step time limits from the measured
    times with headroom.
 5. Write `docs/evidence.md`: PASS, FAIL or UNVERIFIED-DEVICE for each of A1–A10, B1–B7, C1–C8, D1–D6, the updated register
@@ -66,8 +55,8 @@ They asked which were already satisfied, which were changed, and what the lesson
 | Lesson | State |
 | --- | --- |
 | 1 Timeout is not capacity | New: `scripts/ci-why.mjs` tells them apart by log, conclusion and whether a machine was assigned. Nothing requeues by itself |
-| 2 Own time limit per simulator command, logged; uploads `if: always()` | New: `scripts/run.mjs`; pairs and boot status are printed; every job uploads, also `ipa`. Watch screenshots are uploaded before the paired step that can hang. Some plain `simctl list` calls inside `$(…)` have no limit yet |
-| 3 Headroom, split suites, no shared state, no fixed sleeps | Unit and UI tests are separate steps, each test starts reset, waits are on conditions. A few short sleeps remain for drawing. Limits are guesses until measured |
+| 2 Own time limit per simulator command, logged; uploads `if: always()` | New: `scripts/run.mjs`; pairs and boot status are printed; every job uploads, also `ipa`. Watch screenshots are uploaded before the paired step that can hang. The `simctl list` calls inside `$(…)` have one too |
+| 3 Headroom, split suites, no shared state, no fixed sleeps | Would have caught the hanging `server` job; it now runs in four parts with a database each. Unit and UI tests are separate steps, each test starts reset, waits are on conditions. A few short sleeps remain for drawing. Limits are guesses until measured |
 | 4 Hold pushes | Followed. `ios.yml` never cancels a running job (`cancel-in-progress: false`), but a new push does replace one that waits |
 | 5 Stale state | Would have caught, all in uncompiled drafts and now fixed: "Undo last" reaching back days (now 2 hours), the widget's Repeat logging another meal than it shows, a voice sheet left open logging to yesterday, the Watch showing yesterday's meals. The scale's rule that the same weight next morning counts moved into Core. Tests: `StaleStateTests.swift`, `testAnOldWidgetDoesNotRepeatAnotherMeal` |
 | 6 USB cables | A→C cables are charge-only, C→C work, the laptop has no USB-C port. In `docs/end-check.md`; blocks nothing |
@@ -101,7 +90,7 @@ See `README.md`. Targets and their source folders are in `project.yml`. `docs/en
   target iOS and watchOS 26.0.
 - `CALORIE_TRACKER_DIR=C:/dev/calorie_tracker npm run test:contract` uses the local checkout. Its test server has controls on
   port+1: `/pair /entries /weights /log /edit /remove /down /up /status`.
-- calorie_tracker's own tests need a Postgres in `TEST_DATABASE_URL`; `scripts/postgres.mjs` starts a throwaway one.
+- calorie_tracker's own suite: `CALORIE_TRACKER_DIR=C:/dev/calorie_tracker node scripts/server-tests.mjs` (throwaway Postgres).
 - The live server runs on another PC, not on this laptop.
 
 ## Deviations and findings to report

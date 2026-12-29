@@ -170,7 +170,7 @@ struct WeighView: View {
                 VStack(spacing: 10) {
                     Text(scale.live.map { Pounds.text(grams: $0.grams) } ?? "– – –")
                         .font(.system(size: 60, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-                        .foregroundStyle(scale.live?.isFinal == true ? Theme.accent : scale.live == nil ? .secondary : .primary)
+                        .foregroundStyle(liveColor)
                     Text(caption).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -188,6 +188,11 @@ struct WeighView: View {
         .navigationTitle("Weigh now")
         .onAppear { scale.beginWeighing() }
         .onDisappear { scale.endWeighing() }
+    }
+
+    private var liveColor: Color {
+        guard let live = scale.live else { return .secondary }
+        return live.isFinal ? Theme.accent : .primary
     }
 
     private var caption: String {
@@ -375,7 +380,7 @@ struct Backup: Codable {
     var snapshot: Snapshot?
 
     @MainActor static func make() async throws -> URL {
-        let ledger: Reconcile.Ledger? = try? await Hub.api().get("/v1/native/health/ledger?since=2020-01-01")
+        let ledger = try? await Hub.api().get("/v1/native/health/ledger?since=2020-01-01", as: Reconcile.Ledger.self)
         let backup = Backup(waiting: try Hub.outbox().export(), ledger: ledger?.entries, snapshot: Hub.snapshots.load())
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("body-tracker-iphone-\(Hub.today).json")
         try ISO.encoder().encode(backup).write(to: file, options: .atomic)
@@ -435,25 +440,40 @@ struct DiagnosticsView: View {
     @State private var isTesting = false
 
     private var facts: [(String, String)] {
-        let web = Bundle.main.url(forResource: "version", withExtension: "txt", subdirectory: "public").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "?"
-        return [
-            ("App", Build.text), ("Web screens", String(web.prefix(7))),
-            ("Bundle ID", Bundle.main.bundleIdentifier ?? "?"),
-            ("Signed until", Signing.profile?.expires.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "no profile"),
-            ("App Group", AppGroup.id ?? "missing: widgets cannot show anything"),
-            ("Apple Health", HealthSync.unavailableReason ?? "allowed by the signature"),
-            ("Health in background", Signing.has("com.apple.developer.healthkit.background-delivery") ? "allowed by the signature" : "missing from the signature"),
-            ("Health readable since", HealthSync.isAvailable ? health.earliestReadable.formatted(date: .abbreviated, time: .omitted) : "–"),
-            ("Bluetooth", scale.summary), ("Accessory setup", AccessorySetup.isEnabled ? AccessorySetup.shared.status : "off in this build"),
-            ("Watch", WatchLink.shared.summary), ("Background refresh", UIApplication.shared.backgroundRefreshStatus == .available ? "on" : "off"),
-            ("Readings outside the household range", health.status.map { "\($0.outOfBandCount)" } ?? "?"),
-            ("Health changes waiting", health.status.map { "\($0.pending)" + ($0.oldestPendingAt.map { ", oldest \(when($0))" } ?? "") } ?? "?"),
-            ("Totals from", app.snapshot.map { "\(when($0.generatedAt)), number \($0.cursor)" } ?? "none"),
-        ]
+        var list: [(String, String)] = []
+        func add(_ name: String, _ value: String) { list.append((name, value)) }
+        let version = Bundle.main.url(forResource: "version", withExtension: "txt", subdirectory: "public")
+        let web = version.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "?"
+        add("App", Build.text)
+        add("Web screens", String(web.prefix(7)))
+        add("Bundle ID", Bundle.main.bundleIdentifier ?? "?")
+        add("Signed until", Signing.profile?.expires?.formatted(date: .abbreviated, time: .shortened) ?? "no profile")
+        add("App Group", AppGroup.id ?? "missing: widgets cannot show anything")
+        add("Apple Health", HealthSync.unavailableReason ?? "allowed by the signature")
+        add("Health in background", Signing.has("com.apple.developer.healthkit.background-delivery") ? "allowed by the signature" : "missing from the signature")
+        add("Health readable since", HealthSync.isAvailable ? health.earliestReadable.formatted(date: .abbreviated, time: .omitted) : "–")
+        add("Bluetooth", scale.summary)
+        add("Accessory setup", AccessorySetup.isEnabled ? AccessorySetup.shared.status : "off in this build")
+        add("Watch", WatchLink.shared.summary)
+        add("Background refresh", UIApplication.shared.backgroundRefreshStatus == .available ? "on" : "off")
+        if let status = health.status {
+            add("Readings outside the household range", "\(status.outOfBandCount)")
+            let oldest = status.oldestPendingAt.map { ", oldest \(when($0))" } ?? ""
+            add("Health changes waiting", "\(status.pending)\(oldest)")
+        } else {
+            add("Readings outside the household range", "?")
+            add("Health changes waiting", "?")
+        }
+        add("Totals from", app.snapshot.map { "\(when($0.generatedAt)), number \($0.cursor)" } ?? "none")
+        return list
     }
 
     private var report: String {
-        (facts.map { "\($0.0): \($0.1)" } + ["", "Health test:"] + (test ?? ["not run"]) + ["", "Log:", Log.read()]).joined(separator: "\n")
+        var lines = facts.map { "\($0.0): \($0.1)" }
+        lines += ["", "Health test:"]
+        lines += test ?? ["not run"]
+        lines += ["", "Log:", Log.read()]
+        return lines.joined(separator: "\n")
     }
 
     var body: some View {

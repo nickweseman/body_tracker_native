@@ -40,14 +40,14 @@ struct Server: Transport {
     }
 
     func send(_ method: String, _ path: String, _ body: Data?) async throws -> APIResponse {
-        guard let server = Vault.read(.server).flatMap(URL.init), let token = Vault.read(.deviceToken) else { throw APIError.unpaired }
+        guard let server = Vault.read(.server).flatMap(URL.init(string:)), let token = Vault.read(.deviceToken) else { throw APIError.unpaired }
         let (data, response) = try await Self.request(server, method, path, token: token, body: body, timeout: timeout)
         return APIResponse(status: response.statusCode, body: data)
     }
 
     /// For the web screens: /api/... with their own token.
     static func ui(_ method: String, _ path: String, body: Data? = nil, timeout: TimeInterval = 90) async throws -> (Data, HTTPURLResponse) {
-        guard let server = Vault.read(.server).flatMap(URL.init), let token = Vault.read(.uiToken) else { throw APIError.unpaired }
+        guard let server = Vault.read(.server).flatMap(URL.init(string:)), let token = Vault.read(.uiToken) else { throw APIError.unpaired }
         guard path.hasPrefix("/api/") else { throw URLError(.badURL) }
         return try await request(server, method, "/v1/native" + path, token: token, body: body, timeout: timeout)
     }

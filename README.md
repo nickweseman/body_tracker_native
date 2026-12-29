@@ -30,6 +30,7 @@ On any computer with Node 24:
 
 - `npm test`: the bridge
 - `npm run test:contract`: against the real server code, on a throwaway database
+- `node scripts/server-tests.mjs`: the server's own suite at the pinned commit
 - `npm run preview`: the web screens in a browser with a stand-in for the native parts
 
 ## Install

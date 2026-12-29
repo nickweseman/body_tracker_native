@@ -134,6 +134,13 @@ public struct HealthPlan: Equatable, Sendable {
         public var version: Int
         public var value: Double
         public var at: Date
+
+        public init(id: SyncID, version: Int, value: Double, at: Date) {
+            self.id = id
+            self.version = version
+            self.value = value
+            self.at = at
+        }
     }
 
     public var save: [Sample] = []
