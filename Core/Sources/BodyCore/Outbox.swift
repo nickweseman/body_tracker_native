@@ -65,7 +65,7 @@ public struct Outbox: Sendable {
 
     private func open<T>(_ body: (Database) throws -> T) throws -> T {
         try Database.open(file, create: false) { db in
-            guard try db.query("PRAGMA user_version", { $0.int(0) }).first == Int(Self.schemaVersion) else {
+            guard try db.query("PRAGMA user_version", [], { $0.int(0) }).first == Int(Self.schemaVersion) else {
                 throw StoreError(description: "The waiting list has not been set up by the app yet.")
             }
             return try body(db)

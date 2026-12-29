@@ -19,10 +19,14 @@ public enum MealTime {
     /// gives the windows until 1, 1 to 4, 4 to 6, and 6 on. The server does the same for events without a slot.
     public static func slot(at now: Date, in slots: [Snapshot.Slot], zone: TimeZone = .current) -> Snapshot.Slot? {
         let minute = Day.minutes(now, in: zone)
-        return slots
-            .compactMap { slot in minutes(slot.defaultTime).map { (slot, abs($0 - minute), $0) } }
-            .min { a, b in a.1 != b.1 ? a.1 < b.1 : a.2 > b.2 }?.0
-            ?? slots.max { $0.sortOrder < $1.sortOrder }
+        var best: (slot: Snapshot.Slot, distance: Int, time: Int)?
+        for slot in slots {
+            guard let time = minutes(slot.defaultTime) else { continue }
+            let distance = abs(time - minute)
+            if let b = best, distance > b.distance || (distance == b.distance && time < b.time) { continue }
+            best = (slot, distance, time)
+        }
+        return best?.slot ?? slots.max { $0.sortOrder < $1.sortOrder }
     }
 
     /// After midnight the last meal of the day (Snacks) is what is being eaten, and it still belongs to yesterday.
@@ -31,7 +35,10 @@ public enum MealTime {
         guard Day.hour(now, in: zone) < 5 else {
             return Assignment(date: today, slot: slot(at: now, in: slots, zone: zone)?.id, asks: false)
         }
-        let last = slots.max { (minutes($0.defaultTime) ?? -1, $0.sortOrder) < (minutes($1.defaultTime) ?? -1, $1.sortOrder) }
+        let last = slots.max { a, b in
+            let first = minutes(a.defaultTime) ?? -1, second = minutes(b.defaultTime) ?? -1
+            return first == second ? a.sortOrder < b.sortOrder : first < second
+        }
         return Assignment(date: Day.adding(-1, to: today), slot: last?.id, asks: true)
     }
 }
