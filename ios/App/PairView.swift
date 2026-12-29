@@ -11,7 +11,7 @@ struct PairView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: "circle.dotted.and.circle").font(.system(size: 44)).foregroundStyle(Theme.accent)
                 Text("Connect to Body Tracker").font(.title.bold())
-                Text("On your computer or in Safari, open Body Tracker, then Settings, then “Pair iPhone”. Copy the link and paste it here. It works once, for 10 minutes.")
+                Text("On your computer or in Safari, open Body Tracker, then Settings, then “Pair an iPhone”. Copy the link and paste it here. It works once, for 10 minutes.")
                     .foregroundStyle(.secondary)
                 TextField("https://…/#pair=…", text: $link, axis: .vertical)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
