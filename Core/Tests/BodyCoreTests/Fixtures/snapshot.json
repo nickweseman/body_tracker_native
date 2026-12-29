@@ -1,0 +1,409 @@
+{
+ "version": 1,
+ "cursor": 1,
+ "generatedAt": "2026-12-29T18:17:11.432Z",
+ "timeZone": "America/Chicago",
+ "date": "2026-12-29",
+ "targets": {
+  "kcalMin": 2400,
+  "kcalMax": 2800,
+  "proteinG": 180,
+  "fatMaxG": 75,
+  "netCarbsMaxG": 350
+ },
+ "days": [
+  {
+   "date": "2026-12-27",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2026-12-28",
+   "eaten": {
+    "kcal": 2051.3,
+    "proteinG": 197.3,
+    "fatG": 25.6,
+    "netCarbsG": 226.3
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2026-12-29",
+   "eaten": {
+    "kcal": 454,
+    "proteinG": 35.4,
+    "fatG": 6.6,
+    "netCarbsG": 50
+   },
+   "planned": {
+    "kcal": 737.5,
+    "proteinG": 84.3,
+    "fatG": 9.8,
+    "netCarbsG": 69
+   }
+  },
+  {
+   "date": "2026-12-30",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2026-12-31",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-01",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-02",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-03",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-04",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-05",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-06",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-07",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-08",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  },
+  {
+   "date": "2027-01-09",
+   "eaten": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   },
+   "planned": {
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "netCarbsG": 0
+   }
+  }
+ ],
+ "glance": {
+  "date": "2026-12-29",
+  "guideKcal": 2800,
+  "weekSpent": false,
+  "kcalLeft": 1609,
+  "kcalLeftBeforePlanned": 2346,
+  "hasPlanned": true,
+  "proteinLeft": 60,
+  "proteinLeftBeforePlanned": 145,
+  "fatLeft": 59,
+  "netCarbsLeft": 231,
+  "weekTargetKcal": 19600,
+  "weekSpentKcal": 3243
+ },
+ "slots": [
+  {
+   "id": "4d4b6b3e-4bad-4644-8e98-85e8827aa9eb",
+   "name": "Breakfast",
+   "defaultTime": "08:00",
+   "sortOrder": 0
+  },
+  {
+   "id": "da4448e3-84f9-471e-b64b-db8e129ba8fd",
+   "name": "Lunch",
+   "defaultTime": "12:00",
+   "sortOrder": 1
+  },
+  {
+   "id": "aae11c70-aee1-446b-8de4-cae96bacf95e",
+   "name": "Dinner",
+   "defaultTime": "18:00",
+   "sortOrder": 2
+  },
+  {
+   "id": "3f6d05b0-1650-4465-af34-05bdf933c4ce",
+   "name": "Snacks",
+   "defaultTime": null,
+   "sortOrder": 3
+  }
+ ],
+ "planned": [
+  {
+   "date": "2026-12-29",
+   "slotId": "3f6d05b0-1650-4465-af34-05bdf933c4ce",
+   "slotName": "Snacks",
+   "items": [
+    "Test chicken",
+    "Test rice"
+   ],
+   "kcal": 738,
+   "proteinG": 84
+  }
+ ],
+ "lastMeal": {
+  "date": "2026-12-29",
+  "slotId": "4d4b6b3e-4bad-4644-8e98-85e8827aa9eb",
+  "slotName": "Breakfast",
+  "items": [
+   "Test oats",
+   "Test yogurt"
+  ],
+  "kcal": 454,
+  "proteinG": 35
+ },
+ "yesterday": [
+  {
+   "date": "2026-12-28",
+   "slotId": "4d4b6b3e-4bad-4644-8e98-85e8827aa9eb",
+   "slotName": "Breakfast",
+   "items": [
+    "Test oats",
+    "Test yogurt"
+   ],
+   "kcal": 454,
+   "proteinG": 35
+  },
+  {
+   "date": "2026-12-28",
+   "slotId": "da4448e3-84f9-471e-b64b-db8e129ba8fd",
+   "slotName": "Lunch",
+   "items": [
+    "Test chicken",
+    "Test rice"
+   ],
+   "kcal": 753,
+   "proteinG": 76
+  },
+  {
+   "date": "2026-12-28",
+   "slotId": "aae11c70-aee1-446b-8de4-cae96bacf95e",
+   "slotName": "Dinner",
+   "items": [
+    "Test banana"
+   ],
+   "kcal": 107,
+   "proteinG": 1
+  },
+  {
+   "date": "2026-12-28",
+   "slotId": "3f6d05b0-1650-4465-af34-05bdf933c4ce",
+   "slotName": "Snacks",
+   "items": [
+    "Test chicken",
+    "Test rice"
+   ],
+   "kcal": 738,
+   "proteinG": 84
+  }
+ ],
+ "usuals": {
+  "version": "fc6a96c4e760",
+  "foods": [
+   {
+    "id": "43500207-f51d-4b1a-b740-e80818ea1f03",
+    "name": "Test rice",
+    "brand": null,
+    "source": "custom",
+    "grams": 250,
+    "kcal": 325,
+    "proteinG": 6.8,
+    "byServing": false
+   },
+   {
+    "id": "09a46627-8bf0-46e3-9d3d-ef6d80fb844f",
+    "name": "Test chicken",
+    "brand": null,
+    "source": "custom",
+    "grams": 250,
+    "kcal": 413,
+    "proteinG": 77.5,
+    "byServing": false
+   },
+   {
+    "id": "2b7ec810-3f50-4332-abda-753b321a9394",
+    "name": "Test yogurt",
+    "brand": null,
+    "source": "custom",
+    "grams": 250,
+    "kcal": 150,
+    "proteinG": 25,
+    "byServing": false
+   },
+   {
+    "id": "c907c1fa-bba7-4b2d-bcfa-23d00fe4da75",
+    "name": "Test oats",
+    "brand": null,
+    "source": "custom",
+    "grams": 80,
+    "kcal": 304,
+    "proteinG": 10.4,
+    "byServing": false
+   },
+   {
+    "id": "911b58bb-dc92-4f53-8eab-742039eeb79f",
+    "name": "Test banana",
+    "brand": null,
+    "source": "custom",
+    "grams": 120,
+    "kcal": 107,
+    "proteinG": 1.3,
+    "byServing": false
+   }
+  ]
+ },
+ "savedMeals": [],
+ "lastWeighIn": {
+  "weightLb": 172.5,
+  "measuredAt": "2026-12-29T18:17:11.340Z",
+  "measuredOn": "2026-12-28",
+  "source": "manual",
+  "readingsThatDay": 1
+ },
+ "lastCapture": null,
+ "quarantine": {
+  "count": 0,
+  "prompt": null
+ },
+ "pendingApprovals": 0,
+ "health": {
+  "writesOn": false,
+  "pending": 0,
+  "oldestPendingAt": null
+ }
+}
