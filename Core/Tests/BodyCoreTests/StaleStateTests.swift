@@ -48,17 +48,22 @@ import Testing
         var watch = WatchStore()
         watch.log(old)
         #expect(watch.lastUndoable(at: morning) == nil)
-        #expect(watch.undoLast(at: morning) == nil)
+        let refused = watch.undoLast(at: morning)
+        #expect(refused == nil)
         #expect(watch.unsent.map(\.id) == [old.id], "Nothing sent, nothing lost")
-        #expect(watch.undoLast(at: start.addingTimeInterval(60))?.id == old.id)
+        let undone = watch.undoLast(at: start.addingTimeInterval(60))
+        #expect(undone?.id == old.id)
     }
 
     @Test func theSameWeightTheNextMorningIsANewWeighIn() {
         var session = BodyScale.Session()
         let monday = at("2026-12-28T06:30:00-06:00"), tuesday = at("2026-12-29T06:31:00-06:00"), last = bodyFrame(grams: 78_150, final: true)
-        #expect(session.feed(last, at: monday) == .reading(grams: 78_150, impedance: nil))
-        #expect(session.feed(last, at: monday.addingTimeInterval(20)) == .repeated, "Reconnected while it repeats")
-        #expect(session.feed(last, at: tuesday) == .reading(grams: 78_150, impedance: nil))
+        let first = session.feed(last, at: monday)
+        let again = session.feed(last, at: monday.addingTimeInterval(20))
+        let next = session.feed(last, at: tuesday)
+        #expect(first == .reading(grams: 78_150, impedance: nil))
+        #expect(again == .repeated, "Reconnected while it repeats")
+        #expect(next == .reading(grams: 78_150, impedance: nil))
     }
 
     @Test func repeatingYesterdaysMealIsLoggedNowNotThen() throws {
@@ -78,9 +83,11 @@ import Testing
         let s = try testSnapshot(), event = food(s, on: s.date, at: .now)
         var watch = WatchStore()
         watch.log(event)
-        #expect(watch.receive(PhoneState(sentAt: at("2026-12-29T12:00:00Z"), paired: true, snapshot: s, handled: [.init(id: event.id, summary: "Logged", refused: false)])))
+        let taken = watch.receive(PhoneState(sentAt: at("2026-12-29T12:00:00Z"), paired: true, snapshot: s, handled: [.init(id: event.id, summary: "Logged", refused: false)]))
+        #expect(taken)
         #expect(watch.unsent.isEmpty)
-        #expect(!watch.receive(PhoneState(sentAt: at("2026-12-28T12:00:00Z"), paired: true)))
+        let older = watch.receive(PhoneState(sentAt: at("2026-12-28T12:00:00Z"), paired: true))
+        #expect(!older)
         #expect(watch.phone.snapshot == s)
     }
 
@@ -88,8 +95,10 @@ import Testing
         let id = SyncID(entity: UUID().uuidString, type: .energy)
         var own = OwnDeletes()
         own.willDelete(id)
-        #expect(own.byHand(reported: [id], existing: []).isEmpty)
+        let app = own.byHand(reported: [id], existing: [])
+        #expect(app.isEmpty)
         own.willSave(id) // the entry was edited and written again
-        #expect(own.byHand(reported: [id], existing: []) == [id], "This time it was by hand")
+        let hand = own.byHand(reported: [id], existing: [])
+        #expect(hand == [id], "This time it was by hand")
     }
 }
