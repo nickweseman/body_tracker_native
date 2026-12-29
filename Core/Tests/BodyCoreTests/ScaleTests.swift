@@ -77,7 +77,7 @@ func bodyFrame(grams: Int, final: Bool, ohms: Int = 0, barefoot: Bool = false, s
     @Test func splitsJoinedPackets() {
         let packets = FoodScale.split(Data([0x00, 0xFF]) + packet(1425) + FoodScale.packet(type: 0xD3, payload: [1]))
         #expect(packets.map(\.type) == [0xD0, 0xD3])
-        #expect(packets.allSatisfy(\.checksumOK))
+        #expect(packets.map(\.checksumOK) == [true, true])
     }
 
     @Test func dropsBadChecksumsAndCutOffPackets() {
