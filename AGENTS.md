@@ -19,11 +19,16 @@ sessions. The user checks everything at the end (`docs/end-check.md`). This over
 
 ## Where work picks up next
 
-`ci-build` was pushed once with the commit that holds this text; its two runs (iOS and Tests) are the ones to read. The user
-or their assistant watches GitHub and says when they are done: start no watcher.
+The runs to read are those of f0e09e4: Tests 52599063252 (failed in `server`, fixed, see below) and iOS 52599063433 (`ipa`
+passed; both simulator jobs still waited for a Mac on 2026-12-29). Do not push before that iOS run has completed: put any fix
+it needs with the `server` fix and push once. The user or their assistant watches GitHub and says when it is done: start no watcher.
 
-What the last runs showed, and what this commit changed (none of it seen by a Mac yet):
+What the last runs showed, and what was changed:
 
+- Tests run 52599063252, `server` 488 of 512: the suite took its environment from the machine. CI has no `SESSION_SECRET` (three
+  database suites could not start) and is on UTC (three tests expect Chicago). `scripts/server-env.mjs` now gives the suite a
+  fixed environment and nothing else of the machine; test: `tests/server-env.test.mjs`. Reproduced on the laptop with `TZ=UTC`
+  and no secret, then 512 of 512 the same way. Not yet seen on GitHub.
 - iOS run 52589736319: `DemoData.swift` used initializers that are internal to `BodyCore`; they are public now. `ipa` and
   `phone-simulator` never got a Mac, so nothing is known about them.
 - `simctl pair` said no (error 403): the Mac's Watches come paired. `pair-test.sh` now takes the newest existing pair with the

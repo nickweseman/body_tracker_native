@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startPostgres } from './postgres.mjs';
+import { serverTestEnv } from './server-env.mjs';
 import { ensureUpstream } from './upstream.mjs';
 
 const parts = Number(process.argv[2] ?? 4);
@@ -24,7 +25,7 @@ const one = async (i) => {
   const mine = files.filter((_, at) => at % parts === i).map((f) => path.join('test', f));
   const child = spawn(process.execPath, [
     '--test', '--experimental-test-module-mocks', '--test-concurrency=1', '--test-timeout=60000', '--test-force-exit', '--test-reporter=spec', ...mine,
-  ], { cwd: api, env: { ...process.env, TEST_DATABASE_URL: url }, stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { cwd: api, env: serverTestEnv(url), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out += d; });
   const limit = setTimeout(() => { out += `\nTIMEOUT part ${i}\n`; child.kill('SIGKILL'); }, 300_000);
