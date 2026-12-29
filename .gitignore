@@ -1,0 +1,16 @@
+node_modules/
+build/
+DerivedData/
+*.xcodeproj/
+*.xcresult/
+*.ipa
+.build/
+.swiftpm/
+ios/**/Info.plist
+*.entitlements
+.env*
+data/
+.claude/
+.idea/
+.DS_Store
+body-tracker-native-spec.md
