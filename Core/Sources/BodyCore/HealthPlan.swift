@@ -7,7 +7,7 @@ public enum HealthType: String, CaseIterable, Codable, Sendable {
 
     /// HKQuantityTypeIdentifier raw values.
     public var identifier: String {
-        "HKQuantityTypeIdentifier" + switch self {
+        let name = switch self {
         case .energy: "DietaryEnergyConsumed"
         case .protein: "DietaryProtein"
         case .fat: "DietaryFatTotal"
@@ -18,6 +18,7 @@ public enum HealthType: String, CaseIterable, Codable, Sendable {
         case .weight: "BodyMass"
         case .waist: "WaistCircumference"
         }
+        return "HKQuantityTypeIdentifier" + name
     }
 
     public var unit: String {
