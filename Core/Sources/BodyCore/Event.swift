@@ -44,8 +44,7 @@ public struct Event: Codable, Equatable, Sendable, Identifiable {
 
     public init(_ body: Body, date: String? = nil, slot: UUID? = nil, id: UUID = UUID(), at now: Date = .now) {
         self.id = id
-        // Whole milliseconds, so an event is equal to itself after a trip through JSON.
-        capturedAt = Date(timeIntervalSince1970: (now.timeIntervalSince1970 * 1000).rounded() / 1000)
+        capturedAt = ISO.whole(now)
         self.date = date
         self.slot = slot
         self.body = body

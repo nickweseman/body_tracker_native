@@ -62,13 +62,19 @@ public enum Day {
 
 /// Dates as the server writes and reads them.
 public enum ISO {
+    /// Whole milliseconds, so that a date is equal to itself after a trip through text.
+    public static func whole(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
+    }
+
     public static func string(_ date: Date) -> String {
-        date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        // The formatter cuts off instead of rounding: .25 stored as .2499999 would come out as .249.
+        whole(date).addingTimeInterval(0.0003).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     }
 
     public static func date(_ text: String) -> Date? {
-        (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-            ?? (try? Date(text, strategy: .iso8601))
+        ((try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(text, strategy: .iso8601))).map(whole)
     }
 
     public static func encoder() -> JSONEncoder {

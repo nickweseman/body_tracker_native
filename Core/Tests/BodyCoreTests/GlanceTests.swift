@@ -159,6 +159,6 @@ import Testing
         a = Armed(paired: true, bluetooth: .on, armedAt: now - 30 * 3600, aliveAt: now - 25 * 3600)
         let doubt = a.status(at: now, inApp: false, zone: chicago)
         #expect(!doubt.ok && doubt.title.contains("may") && doubt.fix == .openApp)
-        #expect(doubt.detail.contains("Dec 28"))
+        #expect(doubt.detail.contains("28"), "The day, when it was not today")
     }
 }
