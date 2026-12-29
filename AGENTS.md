@@ -24,12 +24,21 @@ sessions. The user checks everything at the end (`docs/end-check.md`). This over
 
 | Run | Branch, commit | State |
 | --- | --- | --- |
-| 52589736319 (iOS) | `ci-build` be3dc9b | `web` passed, `watch-simulator` running, `ipa` and `phone-simulator` queued for a Mac |
+| 52589736319 (iOS) | `ci-build` be3dc9b | `web` passed. `watch-simulator` FAILED at "Build both apps" (real compile errors, below). `ipa` and `phone-simulator` queued for a Mac |
 | 52589735694 (Tests) | `ci-build` be3dc9b | `core` FAILED: two mutating calls inside `#expect` in StaleStateTests, fixed in a7cbbb3. `server` running |
 | 52590103580 (Tests) | `linux-only` a7cbbb3 | `core`, `contract`, `web` passed. `server` running |
 
 `ci-build` is **ahead of GitHub on purpose**: a7cbbb3 and the commit with this text are local only. A push to `ci-build`
 starts a new Mac run at the back of the queue.
+
+**Known failure, not fixed yet:** `ios/Glance/DemoData.swift` (lines 11 to 28) does not compile: "missing argument for
+parameter 'from'". Its `Snapshot` types are built with memberwise initializers, which are internal to the `BodyCore`
+package. Give them public initializers in `Core/Sources/BodyCore/Snapshot.swift`, or decode the demo data from JSON. The
+file is DEBUG only, so `phone-simulator` will fail the same way, while `ipa` (Release) may get further. The build stopped at
+the first target with errors, so more will follow. The later steps of that job then failed only because there was no app
+to install; let them run only if the build passed. **Second known failure:** `scripts/pair-test.sh`
+cannot pair iPhone 17 Pro with Series 11: one of them already has its maximum of pairs. The runner's image comes with pairs
+(`simctl list pairs`, in the log of job 162728041297): use one of those instead of making one.
 
 1. Read run 52589736319: `node scripts/ci-why.mjs 52589736319`, then
    `gh run view 52589736319 --log-failed` and `gh run download 52589736319 -D build/ci`. A job that never got a machine is run
