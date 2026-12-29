@@ -2,6 +2,7 @@
 // web/bridge.js, minus its service worker (the files are already on the phone, and an old copy must not win).
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { commit, ensureUpstream } from './upstream.mjs';
 
@@ -18,7 +19,8 @@ export function nativeIndex(html) {
 export function build() {
   const upstream = ensureUpstream();
   const web = path.join(upstream, 'apps/web');
-  execFileSync(process.execPath, [path.join(upstream, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], {
+  const vite = path.dirname(createRequire(path.join(web, 'package.json')).resolve('vite/package.json'));
+  execFileSync(process.execPath, [path.join(vite, 'bin/vite.js'), 'build', '--logLevel', 'warn'], {
     cwd: web, stdio: 'inherit', env: { ...process.env, SOURCE_COMMIT: commit },
   });
   const out = path.join(root, 'build/public');
