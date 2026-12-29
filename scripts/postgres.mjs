@@ -1,5 +1,5 @@
 // A throwaway PostgreSQL 17 for tests, from npm, on Windows, Linux or macOS. Nothing is installed.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
@@ -30,6 +30,12 @@ export async function startPostgres(port) {
     { env, stdio: 'ignore' },
   );
   let exited = false;
+  // Never outlive this process, also when it crashes.
+  process.on('exit', () => {
+    if (exited) return;
+    if (process.platform === 'win32') spawnSync('taskkill', ['/F', '/T', '/PID', String(server.pid)], { stdio: 'ignore' });
+    else server.kill('SIGINT');
+  });
   server.on('exit', () => { exited = true; });
   for (let i = 0; ; i++) {
     if (exited || i > 100) throw new Error('PostgreSQL did not start');

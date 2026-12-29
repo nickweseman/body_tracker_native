@@ -103,6 +103,19 @@ import Testing
         #expect(try !outbox.undo(UUID()))
     }
 
+    @Test func theLastLogIsTheOneToUndo() async throws {
+        let (outbox, _, sync) = try make()
+        let second = Event(.confirmSlot)
+        try outbox.add(food)
+        try outbox.add(second)
+        try await sync.drain(snapshotFor: nil)
+        #expect(try outbox.lastUndoable()?.id == second.id)
+        try outbox.undo(second.id)
+        #expect(try outbox.lastUndoable()?.id == food.id)
+        try outbox.undo(food.id)
+        #expect(try outbox.lastUndoable() == nil)
+    }
+
     @Test func sendsInOrderInBatches() async throws {
         let (outbox, server, sync) = try make()
         let events = (0..<120).map { Event(.food(id: UUID(), grams: Double($0 + 1), estimated: false)) }

@@ -26,3 +26,32 @@ jobs:
       - run: npm ci --omit=optional
       - run: npm test
       - run: npm run web:build
+
+  contract: # the real server at the pinned commit, on a throwaway database
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci --no-audit --no-fund & docker pull -q postgres:17 & wait
+      - run: npm run test:contract
+        timeout-minutes: 5
+
+  server: # the server's own suite, at the same commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: calories, POSTGRES_PASSWORD: calories, POSTGRES_DB: calories_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: node scripts/upstream.mjs
+      - run: npm test
+        working-directory: build/calorie_tracker
+        env: { TEST_DATABASE_URL: 'postgres://calories:calories@127.0.0.1:5432/calories_test' }

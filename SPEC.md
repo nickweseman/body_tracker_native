@@ -764,6 +764,16 @@ are already paid for:
   change from spec (button count, notification behavior), log it in
   AGENTS.md + evidence bundle with the reason, keep building.
 
+- **Added 2026-12-29 (later the same day), from Lift's Mac jobs:** a timeout is
+  not missing capacity: classify by log and conclusion, never requeue a
+  timeout by itself. Every simulator command has its own time limit and is
+  printed before it runs. Every job uploads its results with
+  `if: always()`. Step limits come from measured times with headroom;
+  slow suites are split, share no state, and wait for conditions. Hold
+  pushes while Mac jobs are queued or running. Regression-test state
+  leaking across days, entries and sessions. Nick's USB-A→C cables are
+  charge-only; C→C cables work, but the laptop has no USB-C port.
+
 ### Phase 0 — Proof slice (real project, final IDs, retained code; agent workstream)
 Plain Swift shell (Capacitor Phase 1). HealthKit auth/write/read/replace/
 delete + background-delivery wake; correlation test; ESF-551 adv capture

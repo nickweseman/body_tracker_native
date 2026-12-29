@@ -118,7 +118,8 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// server's next snapshot replaces it.
     public func applying(_ events: [Event]) -> Snapshot {
         var next = self
-        for event in events { next.apply(event) }
+        let undone = Set(events.compactMap { if case let .undo(id) = $0.body { id } else { nil } })
+        for event in events where !undone.contains(event.id) { next.apply(event) }
         return next
     }
 

@@ -18,7 +18,7 @@ const fake = `
       const r = await direct('/native-http' + path, { method, body, headers: body ? { 'content-type': 'application/json' } : {} });
       return { status: r.status, type: r.headers.get('content-type'), text: await r.text() };
     },
-    cancel: log('cancel'), share: log('share'), open: log('open'), haptic: log('haptic'), scan: log('scan'),
+    cancel: log('cancel'), sharedPhoto: log('sharedPhoto', () => ({ base64: fakeApp.photo })), share: log('share'), open: log('open'), haptic: log('haptic'), scan: log('scan'),
     foodScale: log('foodScale', ({ on }) => on && setTimeout(() => {
       emit('food', { kind: 'state', status: 'connected', name: 'Etekcity Nutrition Scale' });
       emit('food', { kind: 'measurement', measurement: { raw: 1425, value: 142.5, unitCode: 0, unit: 'g', grams: 142.5, settled: true } });

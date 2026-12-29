@@ -24,7 +24,7 @@ function page({ http, boot, noPlugin } = {}) {
           addListener: async (name, fn) => { events[name] = fn; },
           http: (args) => { calls.push(['http', args]); return http(args); },
           cancel: call('cancel'), share: call('share'), open: call('open'), haptic: call('haptic'),
-          foodScale: call('foodScale'), scan: call('scan', () => new Promise((r) => setTimeout(r, 20))),
+          sharedPhoto: call('sharedPhoto', () => ({ base64: btoa('jpeg') })), foodScale: call('foodScale'), scan: call('scan', () => new Promise((r) => setTimeout(r, 20))),
         },
       },
     },
@@ -33,7 +33,7 @@ function page({ http, boot, noPlugin } = {}) {
   class FileReader { readAsDataURL(blob) { blob.arrayBuffer().then((b) => { this.result = `data:;base64,${Buffer.from(b).toString('base64')}`; this.onload(); }); } }
   const pushed = [];
   vm.runInNewContext(source, {
-    window, location: { origin: 'capacitor://localhost' }, Element, HTMLImageElement, HTMLAnchorElement, URL, Response, Event, PopStateEvent, FileReader,
+    window, File, location: { origin: 'capacitor://localhost' }, Element, HTMLImageElement, HTMLAnchorElement, URL, Response, Event, PopStateEvent, FileReader,
     TypeError, Uint8Array, atob, history: { pushState: (_s, _t, p) => pushed.push(p) }, Set, JSON, Object, Promise, String,
   });
   return { window, calls, events, pushed, HTMLImageElement, HTMLAnchorElement };
@@ -146,6 +146,10 @@ test('the contract the web app expects', async () => {
   await scanning;
   events.code({ code: 'after closing' });
   assert.deepEqual(codes, ['012345678905']);
+
+  const photo = await native.sharedPhoto();
+  assert.equal(photo.type, 'image/jpeg');
+  assert.equal(await photo.text(), 'jpeg');
 
   let changed = 0;
   window.addEventListener('bodytracker:changed', () => changed++);

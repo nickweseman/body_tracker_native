@@ -1,0 +1,181 @@
+# XcodeGen turns this into BodyTracker.xcodeproj in CI. The Xcode project itself is never committed.
+name: BodyTracker
+options:
+  # Apps for 26 run on iOS and watchOS 27. The runners with Xcode 26 are free far more often than those with 27.
+  deploymentTarget: { iOS: "26.0", watchOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    BUILD_SHA: dev
+    DEAD_CODE_STRIPPING: YES
+packages:
+  BodyCore: { path: Core }
+  Capacitor: { path: node_modules/@capacitor/ios }
+x-versions: &versions
+  CFBundleDisplayName: Body Tracker
+  CFBundleShortVersionString: $(MARKETING_VERSION)
+  CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+  BTBuild: $(BUILD_SHA)
+targets:
+  BodyTracker:
+    type: application
+    platform: iOS
+    sources:
+      - ios/App
+      - ios/Shared
+      - ios/Glance
+      - ios/Widgets/TodayView.swift
+      - { path: build/public, type: folder, buildPhase: resources }
+      - { path: build/capacitor.config.json, buildPhase: resources }
+    dependencies:
+      - package: BodyCore
+      - package: Capacitor
+      - target: BodyTrackerWidgets
+      - target: BodyTrackerShare
+      - target: BodyTrackerWatch
+      - sdk: HealthKit.framework
+      - sdk: AccessorySetupKit.framework
+    entitlements:
+      path: ios/App/App.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nickweseman.bodytracker]
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: ios/App/Info.plist
+      properties:
+        <<: *versions
+        BTAccessorySetupEnabled: false # scripts/package.mjs turns it on in the -ask copy
+        CFBundleURLTypes: [{ CFBundleURLName: com.nickweseman.bodytracker, CFBundleURLSchemes: [bodytracker] }]
+        UIBackgroundModes: [bluetooth-central, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.nickweseman.bodytracker.refresh]
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSBluetoothAlwaysUsageDescription: Reads your weight from the body scale, also with the app closed, and grams from the food scale.
+        NSCameraUsageDescription: Scans barcodes, nutrition labels and meals.
+        NSMicrophoneUsageDescription: Records what you say you ate.
+        NSPhotoLibraryUsageDescription: Lets you pick photos of labels and meals.
+        NSHealthUpdateUsageDescription: Saves the food you ate and your weigh-ins from now on.
+        NSHealthShareUsageDescription: Reads weigh-ins from other apps, steps, energy, sleep, resting heart rate and workouts for your trends, and checks whether another app also writes your food.
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+  BodyTrackerWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [ios/Widgets, ios/Shared, ios/Glance]
+    dependencies:
+      - package: BodyCore
+    entitlements: &group
+      path: ios/Widgets/Widgets.entitlements
+      properties: { com.apple.security.application-groups: [group.com.nickweseman.bodytracker] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: ios/Widgets/Info.plist
+      properties:
+        <<: *versions
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  BodyTrackerShare:
+    type: app-extension
+    platform: iOS
+    sources: [ios/Share, ios/Shared/AppGroup.swift, ios/Shared/ShareQueue.swift, ios/Shared/Photo.swift]
+    dependencies:
+      - package: BodyCore
+    entitlements: *group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.share
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: ios/Share/Info.plist
+      properties:
+        <<: *versions
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: { NSExtensionActivationSupportsImageWithMaxCount: 3 }
+  BodyTrackerWatch:
+    type: application
+    platform: watchOS
+    sources: [ios/Watch, ios/Glance, ios/Shared/AppGroup.swift]
+    dependencies:
+      - package: BodyCore
+      - target: BodyTrackerWatchWidgets
+    entitlements: *group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+    info:
+      path: ios/Watch/Info.plist
+      properties:
+        <<: *versions
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.nickweseman.bodytracker
+  BodyTrackerWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources: [ios/WatchWidgets, ios/Glance, ios/Shared/AppGroup.swift]
+    dependencies:
+      - package: BodyCore
+    entitlements: *group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.watchkitapp.widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    info:
+      path: ios/WatchWidgets/Info.plist
+      properties:
+        <<: *versions
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  BodyTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [ios/Tests]
+    dependencies:
+      - target: BodyTracker
+      - package: BodyCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.tests
+        GENERATE_INFOPLIST_FILE: YES
+  BodyTrackerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ios/UITests]
+    dependencies:
+      - target: BodyTracker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nickweseman.bodytracker.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  BodyTracker:
+    build:
+      targets: { BodyTracker: all, BodyTrackerTests: [test], BodyTrackerUITests: [test] }
+    test:
+      targets: [BodyTrackerUITests]
+  BodyTrackerTests:
+    build:
+      targets: { BodyTracker: all, BodyTrackerTests: [test] }
+    test:
+      targets: [BodyTrackerTests]
+      environmentVariables: { BT_UNIT_TEST: "1" }
+  BodyTrackerWatch:
+    build:
+      targets: { BodyTrackerWatch: all }

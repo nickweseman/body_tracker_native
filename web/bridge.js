@@ -6,6 +6,8 @@
   const boot = window.__bodyBoot || {};
   const plugin = window.Capacitor?.Plugins?.BodyTracker;
   if (!plugin) return;
+  // The files are already on the phone; an old copy of them must never win.
+  if (window.Navigator) delete window.Navigator.prototype.serviceWorker;
 
   // ---- requests
 
@@ -109,6 +111,10 @@
       }
     },
     open: (screen) => void plugin.open({ screen }),
+    sharedPhoto: async () => {
+      const { base64 } = await plugin.sharedPhoto();
+      return base64 ? new File([bytes(base64)], 'shared.jpg', { type: 'image/jpeg' }) : null;
+    },
     haptic: (kind) => void plugin.haptic({ kind }),
     status: () => status,
     onStatus: listen(statusListeners),

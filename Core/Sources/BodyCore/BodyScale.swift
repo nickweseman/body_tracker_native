@@ -47,11 +47,16 @@ public enum BodyScale {
 
     /// One connection's frames. The same final weight counts once until the display moves again.
     public struct Session: Sendable {
+        /// The scale goes quiet long before this. Whatever comes later is another weigh-in, also at the same weight.
+        static let gap: TimeInterval = 180
         private var last: Frame?
+        private var lastAt = Date.distantPast
         public init() {}
 
-        public mutating func feed(_ data: Data) -> Output? {
+        public mutating func feed(_ data: Data, at now: Date = .now) -> Output? {
             guard let frame = BodyScale.decode(data) else { return nil }
+            if now.timeIntervalSince(lastAt) > Self.gap { last = nil }
+            lastAt = now
             guard frame.isFinal else {
                 last = nil
                 return .settling(grams: frame.grams)

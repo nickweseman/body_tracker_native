@@ -1,0 +1,181 @@
+name: iOS
+# Hold pushes while this runs: each push is a new place at the back of the queue for a Mac.
+on:
+  push:
+    branches: [master, 'ci-*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  PHONE: iPhone 17
+jobs:
+  web: # built once, without a Mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci --omit=optional && npm run web:build
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: web
+          path: |
+            build/public
+            build/capacitor.config.json
+          if-no-files-found: error
+
+  ipa:
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v7
+        with: { name: web, path: build }
+      - name: Generate the project
+        timeout-minutes: 6
+        run: |
+          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
+          npm ci --no-audit --no-fund
+          brew install --quiet xcodegen
+          xcodegen
+      - name: Archive
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 1080 xcodebuild archive -project BodyTracker.xcodeproj -scheme BodyTracker -destination 'generic/platform=iOS' \
+            -archivePath build/BodyTracker.xcarchive CODE_SIGNING_ALLOWED=NO "BUILD_SHA=${GITHUB_SHA::7}" 2>&1 | tee build/archive.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|warning: .*\.swift|\*\* ' || { grep -B2 -A6 'error:' build/archive.log | head -80; exit 1; }
+      - name: Package and inspect
+        run: |
+          set -o pipefail
+          sha=${GITHUB_SHA::7}
+          node scripts/run.mjs 240 node scripts/package.mjs 2>&1 | tee build/package.log
+          { node scripts/inspect-ipa.mjs build/BodyTracker.ipa $sha && node scripts/inspect-ipa.mjs build/BodyTracker-phone-only.ipa $sha --phone-only \
+            && node scripts/inspect-ipa.mjs build/BodyTracker-ask.ipa $sha --ask && node scripts/inspect-ipa.mjs build/BodyTracker-unsigned.ipa $sha --unsigned; } | tee build/ipa-report.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ipa
+          path: |
+            build/*.ipa
+            build/ipa-report.txt
+            build/*.log
+
+  phone-simulator:
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v7
+        with: { name: web, path: build }
+      - name: Generate the project
+        timeout-minutes: 6
+        run: |
+          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
+          npm ci --no-audit --no-fund
+          brew install --quiet xcodegen
+          xcodegen
+      - name: Start the simulator and the test server
+        timeout-minutes: 8
+        run: |
+          node scripts/run.mjs 30 xcrun simctl list devices available | grep -E 'iPhone|--' || true
+          node scripts/backend.mjs > build/backend.log 2>&1 &
+          node scripts/run.mjs 240 xcrun simctl bootstatus "$PHONE" -b
+          for i in $(seq 1 180); do curl -sf http://127.0.0.1:8791/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:8791/entries || { cat build/backend.log; exit 1; }
+      - name: Build
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 1080 xcodebuild build-for-testing -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
+            -destination "platform=iOS Simulator,name=$PHONE" 2>&1 | tee build/build.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|\*\* ' || { grep -B2 -A6 'error:' build/build.log | head -120; exit 1; }
+      - name: Tests inside the app, and widget pictures
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 600 xcodebuild test -project BodyTracker.xcodeproj -scheme BodyTrackerTests -derivedDataPath build/dd \
+            -destination "platform=iOS Simulator,name=$PHONE" -parallel-testing-enabled NO -resultBundlePath build/unit.xcresult 2>&1 | tee build/unit.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -60 build/unit.log; exit 1; }
+      - name: Tests of the screens
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 1200 xcodebuild test-without-building -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
+            -destination "platform=iOS Simulator,name=$PHONE" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 \
+            -resultBundlePath build/screens.xcresult 2>&1 | tee build/screens.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -60 build/screens.log; exit 1; }
+      - name: Collect screenshots
+        if: always()
+        timeout-minutes: 4
+        run: for r in unit screens; do node scripts/run.mjs 100 xcrun xcresulttool export attachments --path build/$r.xcresult --output-path build/shots/$r || true; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: phone-simulator
+          path: |
+            build/shots
+            build/*.log
+
+  watch-simulator:
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v7
+        with: { name: web, path: build }
+      - name: Generate the project
+        timeout-minutes: 6
+        run: |
+          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
+          npm ci --no-audit --no-fund
+          brew install --quiet xcodegen
+          xcodegen
+      - name: Build both apps
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 30 xcrun simctl list devices available | grep -iE 'watch|iphone 17' || true
+          build() { node scripts/run.mjs "$3" xcodebuild build -project BodyTracker.xcodeproj -scheme "$1" -derivedDataPath "build/$1" \
+            -destination "generic/platform=$2 Simulator" 2>&1 | tee "build/$1.log" | grep --line-buffered -E '^[0-9:]+ |error:|\*\* ' \
+            || { grep -B2 -A6 'error:' "build/$1.log" | head -120; exit 1; }; }
+          build BodyTrackerWatch watchOS 720
+          build BodyTracker iOS 1080
+      - name: Watch screenshots (40 mm, the smallest)
+        if: success() || failure()
+        timeout-minutes: 12
+        run: bash scripts/watch-shots.sh build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 2>&1 | tee build/watch-shots.log
+      - uses: actions/upload-artifact@v7 # before the step that can hang
+        if: always()
+        with:
+          name: watch-screenshots
+          path: |
+            build/shots
+            build/*.log
+      - name: Watch and phone together (paired simulators)
+        if: success() || failure()
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          bash scripts/pair-test.sh build/BodyTracker/Build/Products/Debug-iphonesimulator/BodyTracker.app \
+            build/BodyTrackerWatch/Build/Products/Debug-watchsimulator/BodyTrackerWatch.app 'iPhone 17 Pro' 'Apple Watch Series 11 (46mm)' 2>&1 | tee build/pair.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: watch-simulator
+          path: |
+            build/shots
+            build/*.log

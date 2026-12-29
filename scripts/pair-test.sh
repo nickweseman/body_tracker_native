@@ -1,0 +1,56 @@
+#!/bin/bash
+# macOS CI only. The phone app and the Watch app in two paired simulators, against the real server code with
+# invented data. The Watch logs a food, logs another, undoes it, eats the planned meal and types a weight
+# (TestScript in ios/Watch/Debug.swift); the server must end up with exactly that.
+# Usage: pair-test.sh <phone app> <watch app> <phone simulator> <watch simulator>
+set -uo pipefail
+run() { node scripts/run.mjs "$@"; }
+mkdir -p build/shots
+find_sim() { xcrun simctl list devices available | grep -m1 -F "    $1 (" | grep -oE '[0-9A-F-]{36}'; }
+phone=$(find_sim "$3"); watch=$(find_sim "$4")
+echo "phone $phone, watch $watch"
+[ -n "$phone" ] && [ -n "$watch" ] || { xcrun simctl list devices available; echo "FAIL  simulators not found"; exit 1; }
+run 30 xcrun simctl list pairs
+if ! xcrun simctl list pairs | grep -A2 -i "$watch" | grep -qi "$phone"; then
+  pair=$(run 60 xcrun simctl pair "$watch" "$phone") || exit 1
+  echo "pair: $pair"
+  run 60 xcrun simctl pair_activate "$pair" || echo "pair_activate said no; going on"
+fi
+run 300 xcrun simctl bootstatus "$phone" -b & a=$!
+run 300 xcrun simctl bootstatus "$watch" -b & b=$!
+wait $a && wait $b || { run 30 xcrun simctl list devices booted; echo "FAIL  a simulator did not start"; exit 1; }
+run 30 xcrun simctl list pairs
+node scripts/backend.mjs --port 8790 >build/pair-backend.log 2>&1 & server=$!
+trap 'kill $server' EXIT
+get() { curl -s -m 10 "http://127.0.0.1:8791/$1"; }
+for _ in $(seq 1 180); do get status | grep -q down && break; sleep 1; done
+run 90 xcrun simctl install "$phone" "$1" && run 90 xcrun simctl install "$watch" "$2" || exit 1
+link=$(get pair)
+SIMCTL_CHILD_BT_RESET=1 SIMCTL_CHILD_BT_PAIR="$link" run 90 xcrun simctl launch "$phone" com.nickweseman.bodytracker || exit 1
+SIMCTL_CHILD_BT_SCRIPT=1 run 90 xcrun simctl launch "$watch" com.nickweseman.bodytracker.watchkitapp || exit 1
+shot() {
+  run 30 xcrun simctl io "$phone" screenshot "build/shots/pair-$1-phone.png" >/dev/null 2>&1
+  run 30 xcrun simctl io "$watch" screenshot "build/shots/pair-$1-watch.png" >/dev/null 2>&1
+}
+summary() { node -e '
+  const get = (p) => fetch(`http://127.0.0.1:8791/${p}`).then((r) => r.json());
+  const [e, w] = await Promise.all([get("entries"), get("weights")]);
+  const list = Array.isArray(w) ? w : w.weights ?? w.entries ?? [];
+  console.log(`eaten ${e.filter((x) => x.status === "eaten").length} planned ${e.filter((x) => x.status === "planned").length} weights ${list.length}`);
+' --input-type=module 2>/dev/null; }
+first=$(summary); echo "at the start: $first"
+last=$first; seen="|$first"
+for i in $(seq 1 100); do
+  now=$(summary)
+  if [ "$now" != "$last" ]; then echo "$(date +%T) $now"; seen="$seen|$now"; last=$now; shot "$i"; fi
+  # Start: 2 eaten, 2 planned, 14 weights. Then +1, +1, -1, the plan eaten (+2, -2), and one weight.
+  if [ "$now" = "eaten 5 planned 0 weights 15" ]; then
+    shot done
+    case "$seen" in *"eaten 4 planned 2"*) echo "PASS  Watch: log, log, undo, eat planned and weight reached the server"; exit 0 ;;
+      *) echo "PASS  Watch: the end result is right (the step before the undo was too short to be seen)"; exit 0 ;; esac
+  fi
+  sleep 1
+done
+shot end
+echo "FAIL  saw: $seen"
+exit 1

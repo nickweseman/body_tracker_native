@@ -70,9 +70,15 @@ public struct WatchStore: Codable, Equatable, Sendable {
         recent = Array((recent + [event]).suffix(10))
     }
 
+    /// Yesterday's last log is not "the last" any more.
+    public func lastUndoable(at now: Date) -> Event? {
+        recent.last.flatMap { now.timeIntervalSince($0.capturedAt) <= Outbox.undoLastWithin ? $0 : nil }
+    }
+
     /// Takes back the last log from this Watch. A tap still here is simply dropped.
     public mutating func undoLast(at now: Date) -> Event? {
-        guard let last = recent.popLast() else { return nil }
+        guard let last = lastUndoable(at: now) else { return nil }
+        recent.removeLast()
         if let i = unsent.firstIndex(where: { $0.id == last.id }) {
             // It may already be on its way, so the phone is told either way; undo-before-event is understood.
             unsent.remove(at: i)
@@ -92,10 +98,7 @@ public struct WatchStore: Codable, Equatable, Sendable {
     }
 
     /// The phone's numbers plus what was tapped here since. Undoing hides the log again at once.
-    public var shown: Snapshot? {
-        let undone = Set(unsent.compactMap { if case let .undo(id) = $0.body { id } else { nil } })
-        return phone.snapshot?.applying(unsent.filter { !undone.contains($0.id) })
-    }
+    public var shown: Snapshot? { phone.snapshot?.applying(unsent) }
 
     public func outcome(of id: UUID) -> PhoneState.Handled? { phone.handled.first { $0.id == id } }
 }

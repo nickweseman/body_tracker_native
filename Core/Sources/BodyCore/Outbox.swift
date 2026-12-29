@@ -137,6 +137,24 @@ public struct Outbox: Sendable {
         }
     }
 
+    /// "Undo the last log" means one just made. Older ones are taken back by name, from the list.
+    public static let undoLastWithin: TimeInterval = 2 * 3600
+
+    /// The newest thing logged here that can still be taken back.
+    public func lastUndoable(at now: Date = .now) throws -> Row? {
+        try undoable().first.flatMap { now.timeIntervalSince($0.event.capturedAt) <= Self.undoLastWithin ? $0 : nil }
+    }
+
+    /// Newest first, without what was undone already.
+    public func undoable(limit: Int = 20) throws -> [Row] {
+        let all = try rows(limit: 5000)
+        let undone = Set(all.compactMap { if case let .undo(id) = $0.event.body { id } else { nil } })
+        return Array(all.reversed().filter { row in
+            if case .undo = row.event.body { return false }
+            return (row.state == .waiting || row.state == .done) && !undone.contains(row.id)
+        }.prefix(limit))
+    }
+
     /// Before sending: from here on the server may have seen them.
     func markSending(_ ids: [UUID]) throws -> [Event] {
         try open { db in
