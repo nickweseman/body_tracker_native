@@ -1,6 +1,7 @@
 #if DEBUG
 import BodyCore
 import SwiftUI
+import WatchConnectivity
 import WidgetKit
 
 // Simulator only: invented data for screenshots, and a scripted run for the paired-simulator test.
@@ -26,6 +27,8 @@ enum TestScript {
         let phone = PhoneLink.shared, slots = snapshot.slots
         Task {
             let pause = { try? await Task.sleep(for: .seconds(6)) }
+            // Two simulators that have just started take a while to find each other.
+            for _ in 0..<60 where !WCSession.default.isReachable { try? await Task.sleep(for: .seconds(1)) }
             await pause()
             phone.log(QuickMeals.log(snapshot.usuals.foods[0], slots: slots, at: .now))
             await pause()

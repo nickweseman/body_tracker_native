@@ -3,32 +3,48 @@
 Native iPhone and Apple Watch companion for Body Tracker, a self-hosted calorie and weight tracker
 (`calorie_tracker`). For one user. Read `SPEC.md` first: it is the contract, all 17 decisions in §14 are approved.
 
-## Status (as of 2026-12-29, 13:45 Chicago)
+## Status (as of 2026-12-29, evening Chicago)
 
 **The user's instruction for this build:** Phases 0 to 3 in one go, no sign-off per phase, no check-ins, no device
 sessions. The user checks everything at the end (`docs/end-check.md`). This overrides the usual stop at each phase.
 
-- **Not proven to compile:** everything under `ios/`. A Mac has only got as far as `ios/Glance/DemoData.swift` (be3dc9b).
-  That error, and everything a full read-through found, is fixed in the commit with this text. More errors are likely.
-- **Tests:** `core` and `contract` (8 of 8) passed on Linux at a7cbbb3; Core has since gained public initializers that no
-  compiler has seen. On the laptop with this commit: bridge 10 of 10, contract 7 of 7 (backup and rollback needs Docker, CI only).
+- **Compiles:** all of `ios/` at f0e09e4 on a Mac (iOS run 52599063433). The Swift changed after that has only been checked for
+  syntax on the laptop. Tests of the screens and the paired-simulator test have not passed yet.
+- **Tests:** at f0e09e4 `core`, `web` and `contract` passed on Linux. On the laptop with this commit: `npm test` passes, contract
+  passes (backup and rollback needs Docker, CI only), server 512 of 512 with `TZ=UTC` and no secret.
 - **Server part:** `calorie_tracker`, branch `native-backend`, pushed at 944fccb (the commit in
-  `web/UPSTREAM_COMMIT`). 512 of 512 tests on the laptop (`scripts/server-tests.mjs`). NOT merged, NOT deployed, off unless
+  `web/UPSTREAM_COMMIT`). Its tests: `scripts/server-tests.mjs`. NOT merged, NOT deployed, off unless
   `NATIVE_ENABLED=true`. It stays that way until the end check. Leave its branch `today-add-speed` alone.
 - **Nothing is proven on a device.** `master` here has only the setup commit.
 
 ## Where work picks up next
 
-The runs to read are those of f0e09e4: Tests 52599063252 (failed in `server`, fixed, see below) and iOS 52599063433 (`ipa`
-passed; both simulator jobs still waited for a Mac on 2026-12-29). Do not push before that iOS run has completed: put any fix
-it needs with the `server` fix and push once. The user or their assistant watches GitHub and says when it is done: start no watcher.
+`ci-build` and `mc/issue-1` were pushed together, once, with the commit that holds this text (GitHub issue 1). Its two runs, iOS and
+Tests, are the ones to read. The user or their assistant watches GitHub and says when they are done: start no watcher. No pull
+request to `master` before CI is green and the criteria are filled in. No Mac has compiled or run this commit's Swift yet.
 
-What the last runs showed, and what was changed:
+What the runs of f0e09e4 showed, and what this commit changed:
 
 - Tests run 52599063252, `server` 488 of 512: the suite took its environment from the machine. CI has no `SESSION_SECRET` (three
   database suites could not start) and is on UTC (three tests expect Chicago). `scripts/server-env.mjs` now gives the suite a
-  fixed environment and nothing else of the machine; test: `tests/server-env.test.mjs`. Reproduced on the laptop with `TZ=UTC`
-  and no secret, then 512 of 512 the same way. Not yet seen on GitHub.
+  fixed environment and nothing else of the machine; test: `tests/server-env.test.mjs`.
+- iOS run 52599063433: everything compiled on a Mac, `ipa`, the tests inside the app and the Watch screenshots passed.
+- `phone-simulator`, five tests of the screens. The app itself worked: Today was on the screen with its foods.
+  - A food on Today is one web **button** ("Test oats Test oats 80 g 304 kcal"), not a text. The tests look for that now.
+  - `XCUIApplication.open(URL)` does start the app again, with the environment of the last start: `BT_RESET` unpaired it. The
+    helper `open(_:)` clears the environment first, so these tests now also cover a cold start from a link.
+  - A failure does not end an `async` test: its body went on during tearDown and hung for 4 minutes. A missing screen throws now.
+  - Health: the list of iOS did not come within 20 seconds, in the first test on a fresh simulator. Slow start or lost tap is
+    **not known**; the test waits up to 2 minutes and taps again. What follows it in that test has never run. Read ahead, it
+    would have failed on rows below the edge of the screen; it scrolls them up now.
+- `watch-simulator`, paired step: the phone's numbers reached the Watch, the Watch's taps never reached the phone ("Waiting for
+  iPhone"). A failed `sendMessage` was only followed by `transferUserInfo`, which Apple does not support in the simulator, and
+  nothing tried again until the next tap or opening. `PhoneLink` now repeats every 10 seconds while the app runs and something
+  is unsent. **Why** the messages failed is not known (nothing was logged): the script now waits until the phone is reachable,
+  and on a failure prints both apps' logs with the error code.
+
+Earlier runs:
+
 - iOS run 52589736319: `DemoData.swift` used initializers that are internal to `BodyCore`; they are public now. `ipa` and
   `phone-simulator` never got a Mac, so nothing is known about them.
 - `simctl pair` said no (error 403): the Mac's Watches come paired. `pair-test.sh` now takes the newest existing pair with the
@@ -43,7 +59,7 @@ What the last runs showed, and what was changed:
    A job that never got a machine is run again; a timeout is read, never requeued.
 2. Fix all compile errors from all three Mac jobs in one batch, then push `ci-build` once. Linux tests alone can be tried
    without touching the Mac queue: `git push origin HEAD:linux-only` (delete that branch at the end).
-3. Watch for: does `app.open(URL)` in the UI tests start the app again (it would reset it through `BT_RESET`)?
+3. If the paired step fails again, start with "== watch log" in `pair.log`: the WatchConnectivity error code is there.
 4. When green: read `ipa-report.txt`, look at every screenshot (label them simulator), set step time limits from the measured
    times with headroom.
 5. Write `docs/evidence.md`: PASS, FAIL or UNVERIFIED-DEVICE for each of A1–A10, B1–B7, C1–C8, D1–D6, the updated register

@@ -73,7 +73,7 @@ jobs:
   phone-simulator:
     needs: web
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -116,9 +116,9 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
-          node scripts/run.mjs 1200 xcodebuild test-without-building -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
+          node scripts/run.mjs 1800 xcodebuild test-without-building -project BodyTracker.xcodeproj -scheme BodyTracker -derivedDataPath build/dd \
             -destination "platform=iOS Simulator,id=$PHONE_ID" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600 \
             -resultBundlePath build/screens.xcresult 2>&1 | tee build/screens.log \
             | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -60 build/screens.log; exit 1; }
       - name: Collect screenshots
@@ -173,7 +173,7 @@ jobs:
             build/*.log
       - name: Watch and phone together (paired simulators)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 22 # starting the pair alone took 6
         run: |
           set -o pipefail
           bash scripts/pair-test.sh build/BodyTracker/Build/Products/Debug-iphonesimulator/BodyTracker.app \

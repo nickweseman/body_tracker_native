@@ -1,8 +1,11 @@
 import BodyCore
 import Combine
+import os
 import WatchConnectivity
 import WatchKit
 import WidgetKit
+
+private let trace = Logger(subsystem: "com.nickweseman.bodytracker", category: "watch")
 
 /// Taps are kept here until the iPhone says it has them. Sending twice does no harm: each has its own ID.
 @MainActor
@@ -13,6 +16,9 @@ final class PhoneLink: NSObject, ObservableObject {
     /// What the last tap came to: "Test oats · 304 kcal · Breakfast".
     @Published private(set) var lastID: UUID?
     private var isDemo = false
+    private var retry: Task<Void, Never>?
+    /// What the last background transfer holds.
+    private var queued: [UUID] = []
 
     var snapshot: Snapshot? { store.shown }
 
@@ -63,12 +69,32 @@ final class PhoneLink: NSObject, ObservableObject {
         if !store.unsent.isEmpty { message[WatchMessage.eventsKey] = WatchMessage.encode(store.unsent) }
         // Wakes the app on the iPhone. Both answers come on a queue of WatchConnectivity.
         WCSession.default.sendMessage(message, replyHandler: { @Sendable [weak self] reply in self?.receive(reply) },
-                                      errorHandler: { @Sendable [weak self] _ in Task { @MainActor in self?.sendLater() } })
+                                      errorHandler: { @Sendable [weak self] error in
+                                          trace.notice("message failed: \((error as NSError).code)")
+                                          Task { @MainActor in self?.sendLater() }
+                                      })
+        keepTrying()
+    }
+
+    /// One failed message must not leave taps here until the app is opened again. Only runs while the app does.
+    private func keepTrying() {
+        guard retry == nil, !store.unsent.isEmpty else { return }
+        retry = Task {
+            while !store.unsent.isEmpty {
+                try? await Task.sleep(for: .seconds(10))
+                if !store.unsent.isEmpty { sync() }
+            }
+            retry = nil
+        }
     }
 
     /// watchOS keeps this and delivers it when the iPhone is near again, also with this app closed.
     private func sendLater() {
         guard !store.unsent.isEmpty, let data = WatchMessage.encode(store.unsent) else { return }
+        let ids = store.unsent.map(\.id)
+        // The same taps are already on their way.
+        if ids == queued, !WCSession.default.outstandingUserInfoTransfers.isEmpty { return }
+        queued = ids
         WCSession.default.outstandingUserInfoTransfers.forEach { $0.cancel() }
         WCSession.default.transferUserInfo([WatchMessage.eventsKey: data])
     }
