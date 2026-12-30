@@ -24,7 +24,7 @@ const one = async (i) => {
   await runMigrations(url);
   const mine = files.filter((_, at) => at % parts === i).map((f) => path.join('test', f));
   const child = spawn(process.execPath, [
-    '--test', '--experimental-test-module-mocks', '--test-concurrency=1', '--test-timeout=60000', '--test-force-exit', '--test-reporter=spec', ...mine,
+    '--test', '--experimental-test-module-mocks', '--test-concurrency=1', '--test-timeout=60000', '--test-reporter=spec', ...mine,
   ], { cwd: api, env: serverTestEnv(url), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out += d; });
