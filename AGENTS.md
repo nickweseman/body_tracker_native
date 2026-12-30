@@ -28,6 +28,13 @@ What the runs of f0e09e4 showed, and what this commit changed:
 - Tests run 52599063252, `server` 488 of 512: the suite took its environment from the machine. CI has no `SESSION_SECRET` (three
   database suites could not start) and is on UTC (three tests expect Chicago). `scripts/server-env.mjs` now gives the suite a
   fixed environment and nothing else of the machine; test: `tests/server-env.test.mjs`.
+- Tests run 52633269376 (`85f2dfc`) was green but counted 478 server tests of 512 (twin 476): `--test-force-exit` drops buffered
+  results in the pipe and exits 0. Removed `--test-force-exit` from `scripts/server-tests.mjs`; per-test and per-part timeouts
+  still guard hangs.
+- Issue #3 (2026-12-29, Linux-only A1 + A1b): added cross-platform static IPA inspector `scripts/inspect-ipa-linux.py` (stdlib
+  Python 3, parses binary/XML plists and Mach-O `LC_CODE_SIGNATURE` entitlements without macOS tools), regression suite
+  `tests/inspect-ipa-linux.test.mjs`, and Linux `ubuntu-latest` fast-lane workflow `.github/workflows/ipa-inspect.yml` (downloads
+  the latest unexpired `ipa` artifact and fails on any named assertion failure; leaves `.github/workflows/ios.yml` untouched).
 - iOS run 52599063433: everything compiled on a Mac, `ipa`, the tests inside the app and the Watch screenshots passed.
 - `phone-simulator`, five tests of the screens. The app itself worked: Today was on the screen with its foods.
   - A food on Today is one web **button** ("Test oats Test oats 80 g 304 kcal"), not a text. The tests look for that now.

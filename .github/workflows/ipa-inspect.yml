@@ -1,0 +1,113 @@
+name: IPA Inspection
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Optional iOS workflow run ID to inspect (defaults to latest unexpired ipa artifact)'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipa-inspect-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  inspect:
+    name: Static IPA inspection (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Locate and download IPA artifact
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/ipa-artifact
+          if [ -n "$INPUT_RUN_ID" ]; then
+            json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${INPUT_RUN_ID}/artifacts?name=ipa&per_page=30")
+          else
+            json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=ipa&per_page=30")
+          fi
+          eval "$(printf '%s' "$json" | python3 -c '
+          import json, os, shlex, sys
+          data = json.load(sys.stdin)
+          arts = [a for a in data.get("artifacts", []) if a.get("name") == "ipa" and not a.get("expired")]
+          if not arts:
+              sys.stderr.write("ERROR: No unexpired \"ipa\" artifact found in repository Actions artifacts.\n")
+              sys.exit(1)
+          current_sha = os.environ.get("CURRENT_SHA", "")
+          exact = [a for a in arts if (a.get("workflow_run") or {}).get("head_sha") == current_sha]
+          chosen = exact[0] if exact else arts[0]
+          wr = chosen.get("workflow_run") or {}
+          print(f"ARTIFACT_ID={shlex.quote(str(chosen[\"id\"]))}")
+          print(f"ARTIFACT_NAME={shlex.quote(str(chosen[\"name\"]))}")
+          print(f"ARTIFACT_CREATED={shlex.quote(str(chosen.get(\"created_at\", \"\")))}")
+          print(f"ARTIFACT_SIZE={shlex.quote(str(chosen.get(\"size_in_bytes\", 0)))}")
+          print(f"SOURCE_RUN_ID={shlex.quote(str(wr.get(\"id\", \"\")))}")
+          print(f"SOURCE_BRANCH={shlex.quote(str(wr.get(\"head_branch\", \"\")))}")
+          print(f"SOURCE_SHA={shlex.quote(str(wr.get(\"head_sha\", \"\")))}")
+          ')"
+          echo "Inspecting artifact ${ARTIFACT_NAME} (id=${ARTIFACT_ID}, size=${ARTIFACT_SIZE} bytes, created=${ARTIFACT_CREATED}) from iOS run ${SOURCE_RUN_ID} (${SOURCE_BRANCH}@${SOURCE_SHA})"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" > build/ipa-artifact/ipa.zip
+          unzip -q build/ipa-artifact/ipa.zip -d build/ipa-artifact
+          ls -la build/ipa-artifact
+          {
+            echo "artifact_id=${ARTIFACT_ID}"
+            echo "artifact_name=${ARTIFACT_NAME}"
+            echo "artifact_created=${ARTIFACT_CREATED}"
+            echo "source_run_id=${SOURCE_RUN_ID}"
+            echo "source_branch=${SOURCE_BRANCH}"
+            echo "source_sha=${SOURCE_SHA}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Run static IPA assertions
+        run: |
+          set -euo pipefail
+          sha="${{ steps.artifact.outputs.source_sha }}"
+          short_sha="${sha:0:7}"
+          upstream=$(tr -d '\r\n' < web/UPSTREAM_COMMIT)
+          report="build/ipa-static-report.txt"
+          {
+            echo "Artifact: ${{ steps.artifact.outputs.artifact_name }} (id=${{ steps.artifact.outputs.artifact_id }}, created=${{ steps.artifact.outputs.artifact_created }})"
+            echo "Source iOS run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${{ steps.artifact.outputs.source_run_id }} (${{ steps.artifact.outputs.source_branch }}@${sha})"
+            echo ""
+          } > "$report"
+          status=0
+          inspect_one() {
+            local file="$1"
+            shift
+            if [ ! -f "$file" ]; then
+              echo "FAIL  missing expected IPA file: $file" | tee -a "$report"
+              status=1
+              return
+            fi
+            python3 scripts/inspect-ipa-linux.py "$file" --expected-sha "$short_sha" --upstream-commit "$upstream" "$@" 2>&1 | tee -a "$report" || status=1
+            echo "" | tee -a "$report"
+          }
+          inspect_one build/ipa-artifact/BodyTracker.ipa
+          inspect_one build/ipa-artifact/BodyTracker-phone-only.ipa --phone-only
+          inspect_one build/ipa-artifact/BodyTracker-ask.ipa --ask
+          inspect_one build/ipa-artifact/BodyTracker-unsigned.ipa --unsigned
+          {
+            echo "## Static IPA Inspection (Linux)"
+            echo ""
+            echo "- **Artifact:** \`${{ steps.artifact.outputs.artifact_name }}\` (ID \`${{ steps.artifact.outputs.artifact_id }}\`, created \`${{ steps.artifact.outputs.artifact_created }}\`)"
+            echo "- **Source iOS Run:** [\`${{ steps.artifact.outputs.source_run_id }}\`](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${{ steps.artifact.outputs.source_run_id }}) (\`${{ steps.artifact.outputs.source_branch }}@${short_sha}\`)"
+            echo ""
+            echo '```text'
+            cat "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ipa-static-inspection-report
+          path: build/ipa-static-report.txt
+          if-no-files-found: warn
