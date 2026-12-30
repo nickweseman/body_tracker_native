@@ -31,41 +31,46 @@ jobs:
           set -euo pipefail
           mkdir -p build/ipa-artifact
           if [ -n "$INPUT_RUN_ID" ]; then
-            json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${INPUT_RUN_ID}/artifacts?name=ipa&per_page=30")
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${INPUT_RUN_ID}/artifacts?name=ipa&per_page=30" > build/ipa-artifact/artifacts.json
           else
-            json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=ipa&per_page=30")
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=ipa&per_page=30" > build/ipa-artifact/artifacts.json
           fi
-          eval "$(printf '%s' "$json" | python3 -c '
-          import json, os, shlex, sys
-          data = json.load(sys.stdin)
+          python3 - <<'PY'
+          import json, os, sys
+          with open("build/ipa-artifact/artifacts.json", "r", encoding="utf-8") as fh:
+              data = json.load(fh)
           arts = [a for a in data.get("artifacts", []) if a.get("name") == "ipa" and not a.get("expired")]
           if not arts:
-              sys.stderr.write("ERROR: No unexpired \"ipa\" artifact found in repository Actions artifacts.\n")
+              sys.stderr.write('ERROR: No unexpired "ipa" artifact found in repository Actions artifacts.\n')
               sys.exit(1)
           current_sha = os.environ.get("CURRENT_SHA", "")
           exact = [a for a in arts if (a.get("workflow_run") or {}).get("head_sha") == current_sha]
           chosen = exact[0] if exact else arts[0]
           wr = chosen.get("workflow_run") or {}
-          print(f"ARTIFACT_ID={shlex.quote(str(chosen[\"id\"]))}")
-          print(f"ARTIFACT_NAME={shlex.quote(str(chosen[\"name\"]))}")
-          print(f"ARTIFACT_CREATED={shlex.quote(str(chosen.get(\"created_at\", \"\")))}")
-          print(f"ARTIFACT_SIZE={shlex.quote(str(chosen.get(\"size_in_bytes\", 0)))}")
-          print(f"SOURCE_RUN_ID={shlex.quote(str(wr.get(\"id\", \"\")))}")
-          print(f"SOURCE_BRANCH={shlex.quote(str(wr.get(\"head_branch\", \"\")))}")
-          print(f"SOURCE_SHA={shlex.quote(str(wr.get(\"head_sha\", \"\")))}")
-          ')"
-          echo "Inspecting artifact ${ARTIFACT_NAME} (id=${ARTIFACT_ID}, size=${ARTIFACT_SIZE} bytes, created=${ARTIFACT_CREATED}) from iOS run ${SOURCE_RUN_ID} (${SOURCE_BRANCH}@${SOURCE_SHA})"
+          values = {
+              "artifact_id": str(chosen["id"]),
+              "artifact_name": str(chosen["name"]),
+              "artifact_created": str(chosen.get("created_at", "")),
+              "artifact_size": str(chosen.get("size_in_bytes", 0)),
+              "source_run_id": str(wr.get("id", "")),
+              "source_branch": str(wr.get("head_branch", "")),
+              "source_sha": str(wr.get("head_sha", "")),
+          }
+          print(
+              f"Inspecting artifact {values['artifact_name']} "
+              f"(id={values['artifact_id']}, size={values['artifact_size']} bytes, created={values['artifact_created']}) "
+              f"from iOS run {values['source_run_id']} ({values['source_branch']}@{values['source_sha']})"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              for k, v in values.items():
+                  out.write(f"{k}={v}\n")
+          with open("build/ipa-artifact/artifact_id.txt", "w", encoding="utf-8") as fh:
+              fh.write(values["artifact_id"])
+          PY
+          ARTIFACT_ID=$(cat build/ipa-artifact/artifact_id.txt)
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" > build/ipa-artifact/ipa.zip
           unzip -q build/ipa-artifact/ipa.zip -d build/ipa-artifact
           ls -la build/ipa-artifact
-          {
-            echo "artifact_id=${ARTIFACT_ID}"
-            echo "artifact_name=${ARTIFACT_NAME}"
-            echo "artifact_created=${ARTIFACT_CREATED}"
-            echo "source_run_id=${SOURCE_RUN_ID}"
-            echo "source_branch=${SOURCE_BRANCH}"
-            echo "source_sha=${SOURCE_SHA}"
-          } >> "$GITHUB_OUTPUT"
       - name: Run static IPA assertions
         run: |
           set -euo pipefail
