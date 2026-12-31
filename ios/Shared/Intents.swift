@@ -185,6 +185,9 @@ struct UndoIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let row = try Hub.outbox().lastUndoable() else { return .result(dialog: "There is nothing to undo.") }
+        if Vault.isFallback, row.state != .waiting || row.attempts > 0 {
+            return .result(dialog: "Already sent. Swipe to delete it on Today in the app.")
+        }
         try Hub.outbox().undo(row.id)
         _ = try? await Hub.sync(timeout: 8)
         let title = row.event.title(in: Hub.snapshots.load())

@@ -111,6 +111,100 @@ test('Health writing stays off until accepted, and never contains body fat', asy
   assert.doesNotMatch(JSON.stringify(queue), /fatPct|bodyFat|impedance|lean|bmi/i);
 });
 
+test('existing-backend fallback mode (/v1/tools/*) logs, reads, deletes, views goals, and logs weight without native endpoints', async () => {
+  const apiToken = 'meadow-harbor-quartz';
+  await backend.web('POST', '/tokens', { name: 'iPhone Fallback Test', secret: apiToken });
+
+  const tool = async (name, body = {}, token = apiToken) => call('POST', `/v1/tools/${name}`, { token, body });
+
+  const slotsRes = await tool('list_meal_slots');
+  assert.equal(slotsRes.status, 200);
+  assert.equal(slotsRes.body.isError, false);
+  assert.match(slotsRes.body.text, /id [0-9a-f-]{36}/i);
+
+  const goalsRes = await tool('get_goals', { date: today() });
+  assert.equal(goalsRes.status, 200);
+  assert.equal(goalsRes.body.isError, false);
+  assert.match(goalsRes.body.text, /Calories/i);
+  assert.match(goalsRes.body.text, /Protein/i);
+
+  const searchRes = await tool('search_foods', { query: 'Test banana' });
+  assert.equal(searchRes.status, 200);
+  assert.equal(searchRes.body.isError, false);
+  const foodIdMatch = searchRes.body.text.match(/Test banana[^\n]*— id ([0-9a-f-]{36})/i);
+  assert.ok(foodIdMatch, `Expected Test banana id in search output: ${searchRes.body.text}`);
+  const bananaId = foodIdMatch[1];
+
+  const dayBefore = await tool('get_day', { date: today() });
+  assert.equal(dayBefore.status, 200);
+  assert.equal(dayBefore.body.isError, false);
+  assert.doesNotMatch(dayBefore.body.text, /Test banana/);
+
+  // Idempotent log_meal with a slot UUID (e.g. Dinner): sending the same idempotencyKey twice creates only 1 entry.
+  const dinnerIdMatch = slotsRes.body.text.match(/Dinner[^\n]*— id ([0-9a-f-]{36})/i);
+  assert.ok(dinnerIdMatch, `Expected Dinner slot UUID in list_meal_slots output: ${slotsRes.body.text}`);
+  const dinnerSlotId = dinnerIdMatch[1].toLowerCase();
+  const idemKey = randomUUID();
+  const mealLog1 = await tool('log_meal', {
+    meal: dinnerSlotId,
+    date: today(),
+    status: 'planned',
+    idempotencyKey: idemKey,
+    items: [{ foodId: bananaId, grams: 120 }],
+  });
+  assert.equal(mealLog1.status, 200);
+  assert.equal(mealLog1.body.isError, false);
+  const mealLog2 = await tool('log_meal', {
+    meal: dinnerSlotId,
+    date: today(),
+    status: 'planned',
+    idempotencyKey: idemKey,
+    items: [{ foodId: bananaId, grams: 120 }],
+  });
+  assert.equal(mealLog2.status, 200);
+  assert.equal(mealLog2.body.isError, false);
+
+  const dayAfterLog = await tool('get_day', { date: today() });
+  assert.equal(dayAfterLog.status, 200);
+  assert.equal(dayAfterLog.body.isError, false);
+  const bananaMatches = [...dayAfterLog.body.text.matchAll(/Test banana[^\n]*\[id ([0-9a-f-]{36})\]/gi)];
+  assert.equal(bananaMatches.length, 1, `Expected exactly 1 Test banana entry after idempotent retry: ${dayAfterLog.body.text}`);
+  const entryId = bananaMatches[0][1];
+
+  // Confirm planned entry via move_entry
+  const confirmRes = await tool('move_entry', { entryId, status: 'eaten' });
+  assert.equal(confirmRes.status, 200);
+  assert.equal(confirmRes.body.isError, false);
+
+  const deleteRes = await tool('delete_entry', { entryId });
+  assert.equal(deleteRes.status, 200);
+  assert.equal(deleteRes.body.isError, false);
+
+  const dayAfterDelete = await tool('get_day', { date: today() });
+  assert.equal(dayAfterDelete.status, 200);
+  assert.equal(dayAfterDelete.body.isError, false);
+  assert.doesNotMatch(dayAfterDelete.body.text, /Test banana/);
+
+  const weightRes = await tool('log_weight', { weightLb: 169.8, date: today() });
+  assert.equal(weightRes.status, 200);
+  assert.equal(weightRes.body.isError, false);
+  assert.match(weightRes.body.text, /169\.8 lb/);
+  const trendRes = await tool('get_weight_trend', { days: 14 });
+  assert.equal(trendRes.status, 200);
+  assert.match(trendRes.body.text, /169\.8 lb/);
+
+  const exportRes = await call('GET', `/v1/health/export?date=${today()}`, { token: apiToken });
+  assert.equal(exportRes.status, 200);
+  assert.ok(Array.isArray(exportRes.body.days));
+});
+
+test('existing-backend fallback mode rejects invalid API token with 401', async () => {
+  const badDay = await call('POST', '/v1/tools/get_day', { token: 'invalid-token-phrase-000', body: { date: today() } });
+  assert.equal(badDay.status, 401);
+  const badLog = await call('POST', '/v1/tools/log_food', { token: 'invalid-token-phrase-000', body: { foodId: randomUUID(), grams: 100, meal: 'breakfast' } });
+  assert.equal(badLog.status, 401);
+});
+
 const docker = (() => { try { execFileSync('docker', ['version'], { stdio: 'ignore', timeout: 10_000 }); return process.platform === 'linux'; } catch { return false; } })();
 test('backup, rollback and restore', { skip: docker ? false : 'needs Docker on Linux (runs in CI)' }, async () => {
   const url = new URL(backend.database);

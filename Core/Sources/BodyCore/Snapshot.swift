@@ -184,9 +184,9 @@ public struct Snapshot: Codable, Equatable, Sendable {
         self.health = health
     }
 
-    /// nil when the snapshot is too old to know anything about that day.
+    /// nil when the snapshot is too old to know anything about that day, or when no real calorie target is available.
     public func glance(on day: String) -> Glance? {
-        guard days.contains(where: { $0.date == day }) else { return nil }
+        guard targets.kcalMax > 0, days.contains(where: { $0.date == day }) else { return nil }
         return Glance(on: day, days: days, targets: targets)
     }
 

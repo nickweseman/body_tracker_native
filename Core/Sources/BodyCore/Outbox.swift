@@ -180,6 +180,25 @@ public struct Outbox: Sendable {
         try open { try $0.run("UPDATE events SET message = ? WHERE id = ?", [message.map { .text($0) } ?? .null, .text(id.uuidString)]) }
     }
 
+    /// Reverts an attempt increment when a request was rejected before execution (e.g. 401/429 or missing slots).
+    func revertAttempt(_ id: UUID) throws {
+        try open {
+            try $0.run("UPDATE events SET attempts = MAX(0, attempts - 1) WHERE id = ? AND state = 'waiting'",
+                       [.text(id.uuidString)])
+        }
+    }
+
+    /// Cancels a waiting event that has never been attempted; returns true if cancelled.
+    func cancelIfUnsent(_ id: UUID) throws -> Bool {
+        try open { db in
+            try db.transaction {
+                try db.run("UPDATE events SET state = 'cancelled', message = 'Undone' WHERE id = ? AND state = 'waiting' AND attempts = 0",
+                           [.text(id.uuidString)])
+                return db.changes == 1
+            }
+        }
+    }
+
     public func dismiss(_ id: UUID) throws {
         try open { try $0.run("DELETE FROM events WHERE id = ? AND state = 'refused'", [.text(id.uuidString)]) }
     }

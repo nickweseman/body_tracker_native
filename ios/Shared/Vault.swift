@@ -8,6 +8,14 @@ enum Vault {
         case server, deviceID, deviceToken
         /// For the web screens inside the app. Never shared with widgets or the share sheet.
         case uiToken
+        /// Existing-backend bearer API token for fallback mode (Settings -> Agent access).
+        case apiToken
+    }
+
+    enum SessionMode: Equatable {
+        case none
+        case paired
+        case fallback
     }
 
     static func read(_ key: Key) -> String? {
@@ -37,6 +45,9 @@ enum Vault {
     }
 
     static var isPaired: Bool { read(.deviceToken) != nil && read(.server) != nil }
+    static var isFallback: Bool { !isPaired && read(.apiToken) != nil && read(.server) != nil }
+    static var isConnected: Bool { isPaired || isFallback }
+    static var sessionMode: SessionMode { isPaired ? .paired : isFallback ? .fallback : .none }
 
     static func clear() { for key in Key.allCases { try? write(key, nil) } }
 

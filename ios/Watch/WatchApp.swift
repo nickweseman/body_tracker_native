@@ -45,7 +45,7 @@ struct MainView: View {
         if let snapshot = phone.snapshot {
             List {
                 numbers(snapshot)
-                if phone.lastID != nil || !phone.store.unsent.isEmpty || phone.store.lastUndoable(at: .now) != nil { outcome }
+                if phone.lastID != nil || !phone.store.unsent.isEmpty || (phone.store.phone.canUndo && phone.store.lastUndoable(at: .now) != nil) { outcome }
                 quick(snapshot)
                 usuals(snapshot)
                 weight(snapshot)
@@ -72,6 +72,10 @@ struct MainView: View {
                     if let before = glance.beforePlannedText { Text(before).font(.caption2).foregroundStyle(.secondary) }
                     ProgressView(value: glance.weekFraction).tint(glance.weekSpent ? .orange : green)
                     Text(glance.weekText).font(.caption2).foregroundStyle(.secondary)
+                } else if let totals = entry.todayTotals {
+                    Text("\(Int(totals.eaten.kcal.rounded())) kcal eaten").font(.headline)
+                    Text("\(Int(totals.eaten.proteinG.rounded())) g protein").font(.subheadline.bold()).foregroundStyle(green)
+                    Text("Goals unavailable").font(.caption2).foregroundStyle(.secondary)
                 } else { Text("Open the app on your iPhone to update.") }
                 Text("\(entry.isStale ? "Old: " : "")as of \(entry.updatedText)").font(.caption2).foregroundStyle(entry.isStale ? Color.orange : Color.secondary)
             }
@@ -94,7 +98,7 @@ struct MainView: View {
             } else if !phone.store.unsent.isEmpty {
                 Label("Waiting for iPhone", systemImage: "clock").foregroundStyle(.secondary)
             }
-            if phone.store.lastUndoable(at: .now) != nil { Button("Undo last log", systemImage: "arrow.uturn.backward") { phone.undo() } }
+            if phone.store.phone.canUndo, phone.store.lastUndoable(at: .now) != nil { Button("Undo last log", systemImage: "arrow.uturn.backward") { phone.undo() } }
         }
         .font(.footnote)
     }

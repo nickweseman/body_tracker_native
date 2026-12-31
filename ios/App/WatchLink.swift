@@ -25,13 +25,15 @@ final class WatchLink: NSObject {
         return !s.isPaired ? "no Watch paired" : !s.isWatchAppInstalled ? "Watch app not installed" : s.isReachable ? "reachable" : "installed"
     }
 
+    func currentState() -> PhoneState { state() }
+
     private func state() -> PhoneState {
         let outbox = try? Hub.outbox()
         let handled = ids.compactMap { id -> PhoneState.Handled? in
             guard let row = try? outbox?.row(id) else { return nil }
             return PhoneState.Handled(id: id, summary: row.state == .waiting ? nil : row.message, refused: row.state == .refused)
         }
-        return PhoneState(paired: Vault.isPaired, snapshot: Hub.shown(), handled: handled)
+        return PhoneState(paired: Vault.isConnected, snapshot: Hub.shown(), handled: handled, canUndo: !Vault.isFallback)
     }
 
     func send() {

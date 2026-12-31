@@ -21,12 +21,28 @@ public struct PhoneState: Codable, Equatable, Sendable {
     public var snapshot: Snapshot?
     /// Watch events the phone has safely stored.
     public var handled: [Handled]
+    /// False in fallback API-token mode where Watch undo is unsupported and hidden.
+    public var canUndo: Bool
 
-    public init(sentAt: Date = .now, paired: Bool = false, snapshot: Snapshot? = nil, handled: [Handled] = []) {
+    public init(sentAt: Date = .now, paired: Bool = false, snapshot: Snapshot? = nil, handled: [Handled] = [], canUndo: Bool = true) {
         self.sentAt = sentAt
         self.paired = paired
         self.snapshot = snapshot
         self.handled = handled
+        self.canUndo = canUndo
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sentAt, paired, snapshot, handled, canUndo
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sentAt = try c.decode(Date.self, forKey: .sentAt)
+        paired = try c.decode(Bool.self, forKey: .paired)
+        snapshot = try c.decodeIfPresent(Snapshot.self, forKey: .snapshot)
+        handled = try c.decodeIfPresent([Handled].self, forKey: .handled) ?? []
+        canUndo = try c.decodeIfPresent(Bool.self, forKey: .canUndo) ?? true
     }
 }
 
