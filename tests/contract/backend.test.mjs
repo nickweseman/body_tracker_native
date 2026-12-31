@@ -140,16 +140,41 @@ test('existing-backend fallback mode (/v1/tools/*) logs, reads, deletes, views g
   assert.equal(dayBefore.body.isError, false);
   assert.doesNotMatch(dayBefore.body.text, /Test banana/);
 
-  const logRes = await tool('log_food', { foodId: bananaId, grams: 120, meal: 'snack', date: today() });
-  assert.equal(logRes.status, 200);
-  assert.equal(logRes.body.isError, false);
+  // Idempotent log_meal with a slot UUID (e.g. Dinner): sending the same idempotencyKey twice creates only 1 entry.
+  const dinnerIdMatch = slotsRes.body.text.match(/Dinner[^\n]*— id ([0-9a-f-]{36})/i);
+  assert.ok(dinnerIdMatch, `Expected Dinner slot UUID in list_meal_slots output: ${slotsRes.body.text}`);
+  const dinnerSlotId = dinnerIdMatch[1].toLowerCase();
+  const idemKey = randomUUID();
+  const mealLog1 = await tool('log_meal', {
+    meal: dinnerSlotId,
+    date: today(),
+    status: 'planned',
+    idempotencyKey: idemKey,
+    items: [{ foodId: bananaId, grams: 120 }],
+  });
+  assert.equal(mealLog1.status, 200);
+  assert.equal(mealLog1.body.isError, false);
+  const mealLog2 = await tool('log_meal', {
+    meal: dinnerSlotId,
+    date: today(),
+    status: 'planned',
+    idempotencyKey: idemKey,
+    items: [{ foodId: bananaId, grams: 120 }],
+  });
+  assert.equal(mealLog2.status, 200);
+  assert.equal(mealLog2.body.isError, false);
 
   const dayAfterLog = await tool('get_day', { date: today() });
   assert.equal(dayAfterLog.status, 200);
   assert.equal(dayAfterLog.body.isError, false);
-  const entryMatch = dayAfterLog.body.text.match(/Test banana[^\n]*\[id ([0-9a-f-]{36})\]/i);
-  assert.ok(entryMatch, `Expected logged Test banana entry id in get_day output: ${dayAfterLog.body.text}`);
-  const entryId = entryMatch[1];
+  const bananaMatches = [...dayAfterLog.body.text.matchAll(/Test banana[^\n]*\[id ([0-9a-f-]{36})\]/gi)];
+  assert.equal(bananaMatches.length, 1, `Expected exactly 1 Test banana entry after idempotent retry: ${dayAfterLog.body.text}`);
+  const entryId = bananaMatches[0][1];
+
+  // Confirm planned entry via move_entry
+  const confirmRes = await tool('move_entry', { entryId, status: 'eaten' });
+  assert.equal(confirmRes.status, 200);
+  assert.equal(confirmRes.body.isError, false);
 
   const deleteRes = await tool('delete_entry', { entryId });
   assert.equal(deleteRes.status, 200);

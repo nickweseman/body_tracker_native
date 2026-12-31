@@ -10,6 +10,7 @@ struct GlanceEntry: TimelineEntry {
     var relevance: TimelineEntryRelevance?
 
     var glance: Glance? { snapshot?.glance(on: Day.key(date)) }
+    var todayTotals: DayTotals? { snapshot?.days.first { $0.date == Day.key(date) } }
     var isStale: Bool { snapshot?.isStale(at: date) ?? false }
 
     /// "7:12 AM", or with its day when that is not today.
@@ -51,6 +52,14 @@ enum GlanceViews {
                 .opacity(entry.isStale ? 0.6 : 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(glance.proteinText)
+            } else if let totals = entry.todayTotals {
+                VStack(spacing: -1) {
+                    Text("\(Int(totals.eaten.kcal.rounded()))").font(.system(size: 15, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
+                    Text("kcal").font(.system(size: 9))
+                }
+                .opacity(entry.isStale ? 0.6 : 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(Int(totals.eaten.kcal.rounded())) calories eaten, goals unavailable")
             } else {
                 Image(systemName: icon).font(.title3)
             }
@@ -67,6 +76,11 @@ enum GlanceViews {
                     Text("\(glance.kcalText)\(glance.kcalLeft < 0 ? "" : " kcal")").monospacedDigit()
                     Text([entry.weighInText, entry.isStale ? "as of \(entry.updatedText)" : nil].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.secondary)
+                } else if let totals = entry.todayTotals {
+                    Text("\(Int(totals.eaten.kcal.rounded())) kcal eaten").font(.headline).widgetAccentable()
+                    Text("\(Int(totals.eaten.proteinG.rounded())) g protein · No goals").monospacedDigit()
+                    Text([entry.weighInText, entry.isStale ? "as of \(entry.updatedText)" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Label("Body Tracker", systemImage: icon).font(.headline)
                     Text(entry.snapshot == nil ? "Open the app once" : "Open to update").foregroundStyle(.secondary)
@@ -81,7 +95,13 @@ enum GlanceViews {
         let entry: GlanceEntry
 
         var body: some View {
-            if let glance = entry.glance { Text("\(glance.proteinText) · \(glance.kcalText)") } else { Label("Body Tracker", systemImage: icon) }
+            if let glance = entry.glance {
+                Text("\(glance.proteinText) · \(glance.kcalText)")
+            } else if let totals = entry.todayTotals {
+                Text("\(Int(totals.eaten.kcal.rounded())) kcal · No goals")
+            } else {
+                Label("Body Tracker", systemImage: icon)
+            }
         }
     }
 }

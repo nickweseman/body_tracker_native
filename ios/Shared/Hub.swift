@@ -79,9 +79,28 @@ enum Hub {
         let client = fallbackClient(timeout: timeout)
         let targetDate = date ?? today
         do {
-            let slots = (try? await client.listMealSlots()) ?? []
+            let cachedSlots = (snapshots.load()?.slots ?? []).map {
+                FallbackSlot(id: $0.id, name: $0.name, slug: nil, defaultTime: $0.defaultTime, sortOrder: $0.sortOrder)
+            }
+            let slots: [FallbackSlot]
+            do {
+                let liveSlots = try await client.listMealSlots()
+                slots = liveSlots.isEmpty ? cachedSlots : liveSlots
+            } catch APIError.unpaired {
+                throw APIError.unpaired
+            } catch {
+                slots = cachedSlots
+            }
             let results = try await client.drainOutbox(outbox(), slots: slots, defaultDate: today)
-            let bundle = try await client.fetchState(date: targetDate, cursor: nextFallbackCursor(), usuals: loadFallbackUsuals())
+            let prev = snapshots.load()
+            let previousTargets = (prev?.targets.kcalMax ?? 0) > 0 ? prev?.targets : nil
+            let bundle = try await client.fetchState(
+                date: targetDate,
+                cursor: nextFallbackCursor(),
+                usuals: loadFallbackUsuals(),
+                previousTargets: previousTargets,
+                knownSlots: slots
+            )
             if targetDate == today, try snapshots.save(bundle.snapshot) { WidgetCenter.shared.reloadAllTimelines() }
             for result in results { Log.add("fallback event \(result.status)") }
             AppGroup.defaults.set(Date.now, forKey: "lastSync")

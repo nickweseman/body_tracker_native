@@ -65,9 +65,15 @@ struct TodayView: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: GlanceViews.icon).foregroundStyle(Self.green)
-            Text(entry.snapshot == nil ? "Open Body Tracker once" : "Open to update").font(.subheadline.weight(.semibold))
-            if entry.snapshot != nil { Text("Last seen \(entry.updatedText)").font(.caption2).foregroundStyle(.secondary) }
+            if let totals = entry.todayTotals {
+                Text("\(Int(totals.eaten.kcal.rounded())) kcal").font(.title3.bold())
+                Text("\(Int(totals.eaten.proteinG.rounded())) g protein").font(.subheadline.weight(.semibold)).foregroundStyle(Self.green)
+                Text("Goals unavailable").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Image(systemName: GlanceViews.icon).foregroundStyle(Self.green)
+                Text(entry.snapshot == nil ? "Open Body Tracker once" : "Open to update").font(.subheadline.weight(.semibold))
+                if entry.snapshot != nil { Text("Last seen \(entry.updatedText)").font(.caption2).foregroundStyle(.secondary) }
+            }
         }
     }
 

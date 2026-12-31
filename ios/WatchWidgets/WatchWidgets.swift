@@ -49,8 +49,9 @@ struct FamilyView: View {
         case .accessoryRectangular: GlanceViews.Rectangular(entry: entry)
         case .accessoryInline: GlanceViews.Inline(entry: entry)
         case .accessoryCorner:
-            Text(entry.glance.map { "\($0.proteinLeft)g" } ?? "–").font(.title3.bold()).widgetCurvesContent()
-                .widgetLabel { Text(entry.glance?.kcalText ?? "Body Tracker") }
+            Text(entry.glance.map { "\($0.proteinLeft)g" } ?? entry.todayTotals.map { "\(Int($0.eaten.kcal.rounded()))" } ?? "–")
+                .font(.title3.bold()).widgetCurvesContent()
+                .widgetLabel { Text(entry.glance?.kcalText ?? (entry.todayTotals != nil ? "No goals" : "Body Tracker")) }
         default: GlanceViews.Circular(entry: entry)
         }
     }

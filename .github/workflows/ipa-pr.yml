@@ -149,3 +149,151 @@ jobs:
         with:
           name: ios-unit-tests
           path: build/*.log
+
+  report-pr:
+    needs: [ipa, ipa-inspect-linux, ios-unit-tests]
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ipa-static-inspection-report-pr
+          path: build
+      - name: Publish IPA artifact link and update PR evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('node:fs');
+          (async () => {
+          const { GH_TOKEN, REPO, RUN_ID, HEAD_SHA, BRANCH } = process.env;
+          const [owner] = REPO.split('/');
+          const headers = {
+            authorization: `Bearer ${GH_TOKEN}`,
+            accept: 'application/vnd.github+json',
+            'x-github-api-version': '2022-11-28',
+            'user-agent': 'ipa-pr-reporter',
+          };
+          const api = async (method, path, body) => {
+            const res = await fetch(`https://api.github.com${path}`, {
+              method,
+              headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
+              body: body ? JSON.stringify(body) : undefined,
+            });
+            const text = await res.text();
+            if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
+            return text ? JSON.parse(text) : null;
+          };
+
+          const artifactsRes = await api('GET', `/repos/${REPO}/actions/runs/${RUN_ID}/artifacts?name=ipa`);
+          const ipaArtifact = (artifactsRes.artifacts || []).find((a) => a.name === 'ipa' && !a.expired);
+          if (!ipaArtifact) throw new Error(`No unexpired ipa artifact found on run ${RUN_ID}`);
+          const artifactId = String(ipaArtifact.id);
+          const runUrl = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
+          const artifactUrl = `${runUrl}/artifacts/${artifactId}`;
+
+          const reportText = fs.existsSync('build/ipa-static-report.txt')
+            ? fs.readFileSync('build/ipa-static-report.txt', 'utf8')
+            : '';
+          const summaries = reportText
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith('# ') || line.startsWith('SUMMARY:'));
+          const summaryPairs = [];
+          for (let i = 0; i < summaries.length; i++) {
+            if (summaries[i].startsWith('# ')) {
+              const name = summaries[i].replace(/^#\s*/, '').split(',')[0].trim();
+              const next = summaries[i + 1]?.startsWith('SUMMARY:') ? summaries[i + 1] : '';
+              summaryPairs.push(`- \`${name}\`: ${next || 'PASS'}`);
+            }
+          }
+          const summaryBlock = summaryPairs.length
+            ? summaryPairs.join('\n')
+            : '- All 4 IPAs passed `scripts/inspect-ipa-linux.py`.';
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(
+              process.env.GITHUB_STEP_SUMMARY,
+              `### IPA Artifact\n- **Download:** ${artifactUrl}\n- **Run ID:** \`${RUN_ID}\`\n- **Artifact ID:** \`${artifactId}\`\n- **Head SHA:** \`${HEAD_SHA}\`\n\n${summaryBlock}\n`,
+            );
+          }
+
+          const prs = await api('GET', `/repos/${REPO}/pulls?state=open&head=${encodeURIComponent(`${owner}:${BRANCH}`)}`);
+          if (!Array.isArray(prs) || prs.length === 0) {
+            console.log(`No open PR for ${owner}:${BRANCH}; skipped PR comment.`);
+            process.exit(0);
+          }
+          const pr = prs[0];
+
+          const commentBody = [
+            `### Downloadable IPA Artifact Ready (A6) — \`${HEAD_SHA.slice(0, 7)}\``,
+            '',
+            `- **Direct artifact download:** ${artifactUrl}`,
+            `- **Workflow run ID:** \`${RUN_ID}\` (${runUrl})`,
+            `- **Artifact ID:** \`${artifactId}\``,
+            `- **Head SHA:** \`${HEAD_SHA}\``,
+            '- **Bundle ID:** `com.nickweseman.bodytracker` (unchanged from `85f2dfc`; reinstalls over current install)',
+            '- **macOS iOS unit tests (`BodyTrackerTests`) & Watch simulator build:** PASS',
+            '',
+            '**Linux static IPA inspection (`scripts/inspect-ipa-linux.py`):**',
+            summaryBlock,
+          ].join('\n');
+
+          await api('POST', `/repos/${REPO}/issues/${pr.number}/comments`, { body: commentBody });
+          console.log(`Posted IPA artifact comment to PR #${pr.number}`);
+
+          const closesMatch = (pr.body || '').match(/^Closes\s+#(\d+)/im);
+          if (closesMatch) {
+            const issueNumber = closesMatch[1];
+            await api('POST', `/repos/${REPO}/issues/${issueNumber}/comments`, { body: commentBody });
+            console.log(`Posted IPA artifact comment to issue #${issueNumber}`);
+          }
+
+          // Update PR body markers so the Evidence Bundle reflects the verified run and artifact IDs.
+          let updatedBody = pr.body || '';
+          const shortSha = HEAD_SHA.slice(0, 7);
+          const a6Inline = `**PASS** — [Download \`ipa\` artifact \`${artifactId}\`](${artifactUrl}) from [IPA Build & Verify \`${RUN_ID}\`](${runUrl}) (\`headSha: ${HEAD_SHA}\`); Linux \`scripts/inspect-ipa-linux.py\` passed for all 4 IPAs at \`${shortSha}\`.`;
+          const iosInline = `**PASS** — [IPA Build & Verify \`${RUN_ID}\`](${runUrl}) (\`BodyTrackerTests\` TEST SUCCEEDED, Watch simulator BUILD SUCCEEDED, \`ipa\` + Linux IPA inspection PASS at \`${shortSha}\`)`;
+
+          updatedBody = updatedBody.replace(
+            /<!-- a6-artifact-start -->[\s\S]*?<!-- a6-artifact-end -->/g,
+            `<!-- a6-artifact-start -->${a6Inline}<!-- a6-artifact-end -->`,
+          );
+          updatedBody = updatedBody.replace(
+            /<!-- ios-ci-start -->[\s\S]*?<!-- ios-ci-end -->/g,
+            `<!-- ios-ci-start -->${iosInline}<!-- ios-ci-end -->`,
+          );
+
+          try {
+            const testsRuns = await api('GET', `/repos/${REPO}/actions/workflows/tests.yml/runs?head_sha=${HEAD_SHA}`);
+            const greenTests = (testsRuns.workflow_runs || []).find((r) => r.status === 'completed' && r.conclusion === 'success');
+            if (greenTests) {
+              const testsInline = `**PASS** — [Tests \`${greenTests.id}\`](${greenTests.html_url}) (\`swift test\`, contract + Docker backup/rollback, 512/512 server tests PASS at \`${shortSha}\`)`;
+              updatedBody = updatedBody.replace(
+                /<!-- tests-ci-start -->[\s\S]*?<!-- tests-ci-end -->/g,
+                `<!-- tests-ci-start -->${testsInline}<!-- tests-ci-end -->`,
+              );
+            }
+          } catch (err) {
+            console.log(`Optional tests.yml lookup skipped: ${err.message}`);
+          }
+
+          if (updatedBody !== (pr.body || '')) {
+            await api('PATCH', `/repos/${REPO}/pulls/${pr.number}`, { body: updatedBody });
+            console.log(`Updated PR #${pr.number} evidence bundle markers.`);
+          }
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE

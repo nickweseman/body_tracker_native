@@ -85,13 +85,24 @@ private struct FallbackTodayTab: View {
                             ProgressView(value: glance.weekFraction)
                                 .tint(glance.weekSpent ? .orange : Theme.accent)
                             Text(glance.weekText).font(.caption).foregroundStyle(.secondary)
+                            if app.fallbackGoalsUsingCached {
+                                Text("Using last known goals (refresh failed)").font(.caption2).foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 4)
                     }
                 } else if let day = displayedDay {
                     Section("Summary") {
-                        Text("\(Int(day.totals.kcal.rounded())) kcal · \(Int(day.totals.proteinG.rounded()))g P · \(Int(day.totals.fatG.rounded()))g F · \(Int(day.totals.netCarbsG.rounded()))g net C")
-                            .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(Int(day.totals.kcal.rounded())) kcal · \(Int(day.totals.proteinG.rounded()))g P · \(Int(day.totals.fatG.rounded()))g F · \(Int(day.totals.netCarbsG.rounded()))g net C")
+                                .font(.subheadline)
+                            if isToday {
+                                let noGoalsSet = app.fallbackGoals?.rawText.hasPrefix("No goals were set") == true
+                                Text(noGoalsSet ? "No daily goals set." : "Goals unavailable right now.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
 
@@ -393,6 +404,7 @@ private struct FallbackLogFoodSheet: View {
     @State private var isLoadingDetails = false
     @State private var isSaving = false
     @State private var problem: String?
+    @State private var idempotencyKey = UUID().uuidString.lowercased()
 
     init(food: FallbackFoodHit, slots: [FallbackSlot], onDone: @escaping () -> Void) {
         _food = State(initialValue: food)
@@ -516,7 +528,14 @@ private struct FallbackLogFoodSheet: View {
         Task {
             defer { isSaving = false }
             do {
-                _ = try await Hub.fallbackClient().logFood(foodId: food.id, grams: g, meal: selectedSlotKey, date: date, status: status)
+                _ = try await Hub.fallbackClient().logMealFood(
+                    foodId: food.id,
+                    grams: g,
+                    meal: selectedSlotKey,
+                    date: date,
+                    status: status,
+                    idempotencyKey: idempotencyKey
+                )
                 if let snapFood = food.toSnapshotFood(grams: g) {
                     Hub.rememberFallbackFood(snapFood)
                 }
@@ -560,10 +579,13 @@ private struct FallbackGoalsWeightTab: View {
                         if let since = goals.effectiveFrom {
                             Text("In force since \(since)").font(.footnote).foregroundStyle(.secondary)
                         }
+                        if app.fallbackGoalsUsingCached {
+                            Text("Showing last known goals (refresh failed).").font(.footnote).foregroundStyle(.secondary)
+                        }
                     } else if let raw = app.fallbackGoals?.rawText, !raw.isEmpty {
                         Text(raw).font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        Text("Pull to refresh goals.").foregroundStyle(.secondary)
+                        Text("Goals unavailable right now. Pull to refresh.").foregroundStyle(.secondary)
                     }
                 } header: { Text("Goals") }
 

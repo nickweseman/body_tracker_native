@@ -39,8 +39,10 @@ What the runs of f0e09e4 showed, and what this commit changed:
   path alongside the unchanged pairing-link flow (`PairView.swift`, `Vault.Key.apiToken`, `Server.connectFallback`, `FallbackAPI.swift`
   in `BodyCore`, native `FallbackHomeView.swift`, `Hub.syncFallback`, and `WatchLink` fallback session sync) using only existing
   production `/v1/tools/*` (+ `/v1/health/export` weekly fallback when `agentHistory` is off; `/v1/voice/log` for Watch dictation),
-  with Core tests (`FallbackTests.swift`), iOS unit tests (`BodyTrackerTests.swift`), real-server contract tests (`backend.test.mjs`),
-  and PR IPA build + Linux inspection workflow (`.github/workflows/ipa-pr.yml`). Local: `npm test` 18/18, `web:build` pass,
+  with idempotent `log_meal` (`idempotencyKey`) + `flock` drain locking, slot-UUID preservation, `.confirmSlot` via `move_entry`,
+  Watch `canUndo: false` / hidden repeat-meal, honest unavailable/cached goals (no invented defaults), Core tests (`FallbackTests.swift`),
+  iOS unit tests (`BodyTrackerTests.swift`), real-server contract tests (`backend.test.mjs`), and PR IPA build + Linux inspection +
+  PR/issue artifact reporting workflow (`.github/workflows/ipa-pr.yml`). Local: `npm test` 18/18, `web:build` pass,
   `test:contract` 9/9 local (1 Docker-only skipped), `server-tests` 512/512. Mac IPA + Swift/iOS tests verified in CI.
 - iOS run 52599063433: everything compiled on a Mac, `ipa`, the tests inside the app and the Watch screenshots passed.
 - `phone-simulator`, five tests of the screens. The app itself worked: Today was on the screen with its foods.

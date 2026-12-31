@@ -22,6 +22,15 @@ actor MockToolsServer: Transport {
     let validToken: String
     var presentedToken: String
     var rejectGetDays = false
+    var failGetGoals = false
+    var noGoalsSet = false
+    var failListMealSlots = false
+    var dropNextLogMealAnswer = false
+    var dropNextSavedMealAnswer = false
+    var logMealDelayNs: UInt64 = 0
+    var logMealRequests = 0
+    var savedMealRequests = 0
+    var idempotentReplies: [String: String] = [:]
     var pathsCalled: [String] = []
     var entries: [Entry] = []
     var latestWeightLb: Double?
@@ -39,6 +48,20 @@ actor MockToolsServer: Transport {
 
     func setToken(_ token: String) { presentedToken = token }
     func setRejectGetDays(_ value: Bool) { rejectGetDays = value }
+    func setFailGetGoals(_ value: Bool) { failGetGoals = value }
+    func setNoGoalsSet(_ value: Bool) { noGoalsSet = value }
+    func setFailListMealSlots(_ value: Bool) { failListMealSlots = value }
+    func setDropNextLogMealAnswer(_ value: Bool) { dropNextLogMealAnswer = value }
+    func setDropNextSavedMealAnswer(_ value: Bool) { dropNextSavedMealAnswer = value }
+    func setLogMealDelayNs(_ value: UInt64) { logMealDelayNs = value }
+    func addEntry(_ entry: Entry) { entries.append(entry) }
+
+    private func resolveSlotSlug(_ raw: String) -> String? {
+        let lower = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        if lower == "breakfast" || lower == breakfastSlotId.uuidString.lowercased() { return "breakfast" }
+        if lower == "dinner" || lower == dinnerSlotId.uuidString.lowercased() { return "dinner" }
+        return nil
+    }
 
     private func toolJSON(_ text: String, isError: Bool = false) throws -> APIResponse {
         let data = try JSONSerialization.data(withJSONObject: ["isError": isError, "text": text])
@@ -72,6 +95,9 @@ actor MockToolsServer: Transport {
 
         switch tool {
         case "list_meal_slots":
+            if failListMealSlots {
+                return APIResponse(status: 500, body: Data(#"{"error":"Temporary slot error"}"#.utf8))
+            }
             let text = """
             Breakfast (slug breakfast) around 11:00 — id \(breakfastSlotId.uuidString.lowercased())
             Dinner (slug dinner) around 19:00 — id \(dinnerSlotId.uuidString.lowercased())
@@ -79,6 +105,12 @@ actor MockToolsServer: Transport {
             return try toolJSON(text)
 
         case "get_goals":
+            if failGetGoals {
+                return APIResponse(status: 500, body: Data(#"{"error":"Temporary goals error"}"#.utf8))
+            }
+            if noGoalsSet {
+                return try toolJSON("No goals were set on 2026-12-30.")
+            }
             return try toolJSON("Goals on 2026-12-30 (in force since 2026-01-01): Calories 2,400–2,800 kcal, Fat ≤ 75 g, Net carbs ≤ 350 g, Protein ≥ 180 g.")
 
         case "search_foods":
@@ -100,7 +132,8 @@ actor MockToolsServer: Transport {
         case "log_food":
             guard let foodId = args["foodId"] as? String,
                   let grams = args["grams"] as? Double,
-                  let meal = args["meal"] as? String else {
+                  let meal = args["meal"] as? String,
+                  let slot = resolveSlotSlug(meal) else {
                 return try toolJSON("Invalid arguments", isError: true)
             }
             let status = (args["status"] as? String) ?? "eaten"
@@ -109,7 +142,7 @@ actor MockToolsServer: Transport {
                 id: UUID(),
                 foodId: foodId,
                 name: "Test oats",
-                slot: meal,
+                slot: slot,
                 grams: grams,
                 kcal: (380 * scale).rounded(),
                 fatG: ((7 * scale) * 10).rounded() / 10,
@@ -119,7 +152,65 @@ actor MockToolsServer: Transport {
                 status: status
             )
             entries.append(entry)
-            return try toolJSON("Logged \(Int(grams))g of \(entry.name) to \(meal) on 2026-12-30: \(Int(entry.kcal)) kcal, \(entry.fatG)g fat, \(entry.carbsG)g carbs (net \(entry.netCarbsG)g), \(entry.proteinG)g protein.")
+            return try toolJSON("Logged \(Int(grams))g of \(entry.name) to \(slot) on 2026-12-30: \(Int(entry.kcal)) kcal, \(entry.fatG)g fat, \(entry.carbsG)g carbs (net \(entry.netCarbsG)g), \(entry.proteinG)g protein.")
+
+        case "log_meal":
+            logMealRequests += 1
+            if logMealDelayNs > 0 {
+                try await Task.sleep(nanoseconds: logMealDelayNs)
+            }
+            guard let meal = args["meal"] as? String,
+                  let slot = resolveSlotSlug(meal),
+                  let items = args["items"] as? [[String: Any]], !items.isEmpty else {
+                return try toolJSON("Invalid arguments", isError: true)
+            }
+            let status = (args["status"] as? String) ?? "eaten"
+            let key = args["idempotencyKey"] as? String
+            if let key, let cached = idempotentReplies[key] {
+                return try toolJSON(cached)
+            }
+            var summaries: [String] = []
+            for item in items {
+                guard let foodId = item["foodId"] as? String,
+                      let grams = item["grams"] as? Double else {
+                    return try toolJSON("Invalid meal item", isError: true)
+                }
+                let scale = grams / 100.0
+                let entry = Entry(
+                    id: UUID(),
+                    foodId: foodId,
+                    name: "Test oats",
+                    slot: slot,
+                    grams: grams,
+                    kcal: (380 * scale).rounded(),
+                    fatG: ((7 * scale) * 10).rounded() / 10,
+                    carbsG: ((60 * scale) * 10).rounded() / 10,
+                    netCarbsG: ((50 * scale) * 10).rounded() / 10,
+                    proteinG: ((13 * scale) * 10).rounded() / 10,
+                    status: status
+                )
+                entries.append(entry)
+                summaries.append("  \(entry.name) — \(Int(grams))g, \(Int(entry.kcal)) kcal")
+            }
+            let reply = "Logged \(items.count) item(s) to \(slot) on 2026-12-30:\n\(summaries.joined(separator: "\n"))"
+            if let key { idempotentReplies[key] = reply }
+            if dropNextLogMealAnswer {
+                dropNextLogMealAnswer = false
+                throw URLError(.timedOut)
+            }
+            return try toolJSON(reply)
+
+        case "move_entry":
+            guard let idStr = args["entryId"] as? String,
+                  let uuid = UUID(uuidString: idStr),
+                  let idx = entries.firstIndex(where: { $0.id == uuid }) else {
+                return try toolJSON("No entry with id \(args["entryId"] ?? ""). Try get_day.", isError: true)
+            }
+            if let status = args["status"] as? String {
+                entries[idx].status = status
+            }
+            let moved = entries[idx]
+            return try toolJSON("\(moved.name) is now \(Int(moved.grams))g in \(moved.slot) on 2026-12-30.")
 
         case "delete_entry":
             guard let idStr = args["entryId"] as? String,
@@ -200,6 +291,11 @@ actor MockToolsServer: Transport {
             """)
 
         case "log_saved_meal":
+            savedMealRequests += 1
+            if dropNextSavedMealAnswer {
+                dropNextSavedMealAnswer = false
+                throw URLError(.timedOut)
+            }
             return try toolJSON("Logged Morning Bowl to breakfast on 2026-12-30: 454 kcal, 6.6g fat, 58g carbs (net 50g), 35.4g protein.")
 
         default:
@@ -234,11 +330,12 @@ actor MockToolsServer: Transport {
         #expect(slots[0].defaultTime == "11:00")
 
         let goals = try await client.getGoals(date: date)
-        #expect(goals.targets.kcalMin == 2400)
-        #expect(goals.targets.kcalMax == 2800)
-        #expect(goals.targets.proteinG == 180)
-        #expect(goals.targets.fatMaxG == 75)
-        #expect(goals.targets.netCarbsMaxG == 350)
+        let targets = try #require(goals.targets)
+        #expect(targets.kcalMin == 2400)
+        #expect(targets.kcalMax == 2800)
+        #expect(targets.proteinG == 180)
+        #expect(targets.fatMaxG == 75)
+        #expect(targets.netCarbsMaxG == 350)
         #expect(goals.items.count == 4)
 
         // Search food
@@ -370,5 +467,190 @@ actor MockToolsServer: Transport {
         let called = await server.pathsCalled
         #expect(called.contains { $0.hasPrefix("GET /v1/health/export") })
         #expect(called.allSatisfy { !$0.contains("/v1/native/") })
+    }
+
+    @Test func lostAnswerOnQueuedFoodRetriesIdempotentlyWithoutDuplicating() async throws {
+        let server = MockToolsServer()
+        await server.setDropNextLogMealAnswer(true)
+        let client = FallbackClient(server)
+        let outbox = try Outbox(folder: tempFolder(), owner: true)
+        let slots = try await client.listMealSlots()
+
+        let foodEvent = Event(.food(id: server.oatsFoodId, grams: 80, estimated: false), date: "2026-12-30", slot: server.breakfastSlotId)
+        try outbox.add(foodEvent)
+
+        // First drain: server saves the entry, then response is dropped -> event stays waiting.
+        await #expect(throws: APIError.self) {
+            try await client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        }
+        #expect(try outbox.waiting().count == 1)
+        #expect(await server.entries.count == 1)
+
+        // Second drain: retries log_meal with the same idempotencyKey -> server replays without duplicating.
+        let results = try await client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        #expect(results.count == 1)
+        #expect(results[0].status == "applied")
+        #expect(try outbox.waiting().isEmpty)
+        #expect(await server.entries.count == 1, "Day must still hold exactly one entry after retry")
+    }
+
+    @Test func concurrentDrainsSerializeViaLockAndLogOnce() async throws {
+        let server = MockToolsServer()
+        await server.setLogMealDelayNs(150_000_000)
+        let client = FallbackClient(server)
+        let outbox = try Outbox(folder: tempFolder(), owner: true)
+        let slots = try await client.listMealSlots()
+
+        let foodEvent = Event(.food(id: server.oatsFoodId, grams: 80, estimated: false), date: "2026-12-30", slot: server.breakfastSlotId)
+        try outbox.add(foodEvent)
+
+        async let first = client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        try await Task.sleep(nanoseconds: 25_000_000)
+        async let second = client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        let (r1, r2) = try await (first, second)
+
+        #expect(r1.count + r2.count == 1)
+        #expect(await server.logMealRequests == 1)
+        #expect(await server.entries.count == 1)
+    }
+
+    @Test func ambiguousTimeoutOnNonIdempotentSavedMealDoesNotBlindlyResend() async throws {
+        let server = MockToolsServer()
+        await server.setDropNextSavedMealAnswer(true)
+        let client = FallbackClient(server)
+        let outbox = try Outbox(folder: tempFolder(), owner: true)
+        let slots = try await client.listMealSlots()
+
+        let savedEvent = Event(.savedMeal(id: server.savedMealId), date: "2026-12-30", slot: server.breakfastSlotId)
+        try outbox.add(savedEvent)
+
+        await #expect(throws: APIError.self) {
+            try await client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        }
+        #expect(await server.savedMealRequests == 1)
+        #expect(try outbox.waiting().isEmpty)
+        let row = try #require(try outbox.row(savedEvent.id))
+        #expect(row.state == .refused)
+        #expect(row.message?.contains("Check Today") == true)
+
+        // Subsequent drain must not resend the ambiguous saved meal.
+        let again = try await client.drainOutbox(outbox, slots: slots, defaultDate: "2026-12-30")
+        #expect(again.isEmpty)
+        #expect(await server.savedMealRequests == 1)
+    }
+
+    @Test func queuedDinnerUsesSlotUUIDEvenWhenMealSlotsFailToLoadAndNeverFallsBackToBreakfast() async throws {
+        let server = MockToolsServer()
+        await server.setFailListMealSlots(true)
+        let client = FallbackClient(server)
+        let outbox = try Outbox(folder: tempFolder(), owner: true)
+
+        // Event WITH dinner slot UUID: succeeds and lands in dinner even with empty slots list.
+        let dinnerEvent = Event(.food(id: server.oatsFoodId, grams: 80, estimated: false), date: "2026-12-30", slot: server.dinnerSlotId)
+        try outbox.add(dinnerEvent)
+
+        let results = try await client.drainOutbox(outbox, slots: [], defaultDate: "2026-12-30")
+        #expect(results.count == 1)
+        #expect(results[0].status == "applied")
+        let entries = await server.entries
+        #expect(entries.count == 1)
+        #expect(entries[0].slot == "dinner", "Queued dinner must land in dinner, never breakfast")
+
+        // Event WITHOUT a slot UUID when slots cannot be fetched: refuses to guess breakfast and waits for retry.
+        let slotlessEvent = Event(.food(id: server.oatsFoodId, grams: 50, estimated: false), date: "2026-12-30", slot: nil)
+        try outbox.add(slotlessEvent)
+        await #expect(throws: APIError.self) {
+            try await client.drainOutbox(outbox, slots: [], defaultDate: "2026-12-30")
+        }
+        #expect(try outbox.waiting().map(\.id) == [slotlessEvent.id])
+        #expect(await server.entries.count == 1)
+    }
+
+    @Test func confirmSlotWorksViaMoveEntryRepeatMealHiddenAndUndoCancelsUnsent() async throws {
+        let server = MockToolsServer()
+        let plannedId = UUID()
+        await server.addEntry(.init(
+            id: plannedId,
+            foodId: server.oatsFoodId.uuidString.lowercased(),
+            name: "Test oats",
+            slot: "dinner",
+            grams: 80,
+            kcal: 304,
+            fatG: 5.6,
+            carbsG: 48,
+            netCarbsG: 40,
+            proteinG: 10.4,
+            status: "planned"
+        ))
+        let client = FallbackClient(server)
+        let date = "2026-12-30"
+        let slots = try await client.listMealSlots()
+
+        // Snapshot exposes planned dinner for "Eat Dinner" and hides "Repeat last meal" (lastMeal == nil).
+        let bundle = try await client.fetchState(date: date, cursor: 1)
+        #expect(bundle.snapshot.planned.count == 1)
+        #expect(bundle.snapshot.planned[0].slotId == server.dinnerSlotId)
+        #expect(bundle.snapshot.lastMeal == nil)
+
+        // Draining .confirmSlot marks the planned dinner entry eaten via move_entry.
+        let outbox = try Outbox(folder: tempFolder(), owner: true)
+        let confirmEvent = Event(.confirmSlot, date: date, slot: server.dinnerSlotId)
+        try outbox.add(confirmEvent)
+        let confirmResults = try await client.drainOutbox(outbox, slots: slots, defaultDate: date)
+        #expect(confirmResults.count == 1)
+        #expect(confirmResults[0].status == "applied")
+        let updated = await server.entries
+        #expect(updated.first?.status == "eaten")
+
+        // An .undo queued behind an unsent waiting event cancels it cleanly before it is ever sent.
+        let unsentFood = Event(.food(id: server.oatsFoodId, grams: 40, estimated: false), date: date, slot: server.breakfastSlotId)
+        let undoEvent = Event(.undo(event: unsentFood.id), date: date)
+        try outbox.add(unsentFood)
+        try outbox.add(undoEvent)
+        let undoResults = try await client.drainOutbox(outbox, slots: slots, defaultDate: date)
+        #expect(undoResults.count == 1)
+        #expect(undoResults[0].status == "applied")
+        #expect(try outbox.row(unsentFood.id)?.state == .cancelled)
+        #expect(await server.entries.count == 1)
+
+        // PhoneState.canUndo encodes false for fallback and defaults to true when decoding legacy JSON without the field.
+        let legacyJSON = Data(#"{"sentAt":"2026-12-30T12:00:00.000Z","paired":true,"handled":[]}"#.utf8)
+        let legacyState = try ISO.decoder().decode(PhoneState.self, from: legacyJSON)
+        #expect(legacyState.canUndo == true)
+        let fallbackState = PhoneState(sentAt: at("2026-12-30T12:00:00Z"), paired: true, snapshot: bundle.snapshot, canUndo: false)
+        let roundTripped = try #require(WatchMessage.decode(PhoneState.self, from: WatchMessage.encode(fitting: fallbackState)))
+        #expect(roundTripped.canUndo == false)
+    }
+
+    @Test func goalsNeverInventHardcodedDefaultsWhenUnsetOrUnavailable() async throws {
+        // 1. Server says "No goals were set" -> targets is nil, snapshot.glance is nil (never 2400-2800 / 180).
+        let unsetServer = MockToolsServer()
+        await unsetServer.setNoGoalsSet(true)
+        let unsetClient = FallbackClient(unsetServer)
+        let unsetGoals = try await unsetClient.getGoals(date: "2026-12-30")
+        #expect(unsetGoals.targets == nil)
+        let unsetBundle = try await unsetClient.fetchState(date: "2026-12-30", cursor: 1)
+        #expect(unsetBundle.goals?.targets == nil)
+        #expect(unsetBundle.goalsUsedCached == false)
+        #expect(unsetBundle.snapshot.targets.kcalMax == 0)
+        #expect(unsetBundle.snapshot.glance(on: "2026-12-30") == nil)
+
+        // 2. get_goals fails with NO previous known targets -> snapshot.glance is nil (never invented).
+        let failServer = MockToolsServer()
+        await failServer.setFailGetGoals(true)
+        let failClient = FallbackClient(failServer)
+        let noPrevBundle = try await failClient.fetchState(date: "2026-12-30", cursor: 1)
+        #expect(noPrevBundle.goals == nil)
+        #expect(noPrevBundle.goalsUsedCached == false)
+        #expect(noPrevBundle.snapshot.glance(on: "2026-12-30") == nil)
+
+        // 3. get_goals fails WITH previous real targets -> preserves last known targets and flags goalsUsedCached.
+        let realPrevious = Targets(kcalMin: 2100, kcalMax: 2300, proteinG: 165, fatMaxG: 65, netCarbsMaxG: 250)
+        let cachedBundle = try await failClient.fetchState(date: "2026-12-30", cursor: 2, previousTargets: realPrevious)
+        #expect(cachedBundle.goals == nil)
+        #expect(cachedBundle.goalsUsedCached == true)
+        #expect(cachedBundle.snapshot.targets == realPrevious)
+        #expect(cachedBundle.snapshot.glance(on: "2026-12-30")?.kcalLeft == 2300)
+        #expect(cachedBundle.snapshot.glance(on: "2026-12-30")?.proteinLeft == 165)
     }
 }

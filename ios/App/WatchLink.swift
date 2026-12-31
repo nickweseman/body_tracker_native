@@ -33,7 +33,7 @@ final class WatchLink: NSObject {
             guard let row = try? outbox?.row(id) else { return nil }
             return PhoneState.Handled(id: id, summary: row.state == .waiting ? nil : row.message, refused: row.state == .refused)
         }
-        return PhoneState(paired: Vault.isConnected, snapshot: Hub.shown(), handled: handled)
+        return PhoneState(paired: Vault.isConnected, snapshot: Hub.shown(), handled: handled, canUndo: !Vault.isFallback)
     }
 
     func send() {

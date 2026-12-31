@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Validated user-entered server origin for existing-backend API token mode.
 /// No hostnames are ever hardcoded; the user supplies the server address.
@@ -151,19 +156,17 @@ public struct FallbackGoals: Codable, Equatable, Sendable {
         }
     }
 
-    public var targets: Targets
+    public var targets: Targets?
     public var effectiveFrom: String?
     public var items: [Item]
     public var rawText: String
 
-    public init(targets: Targets, effectiveFrom: String? = nil, items: [Item] = [], rawText: String = "") {
+    public init(targets: Targets? = nil, effectiveFrom: String? = nil, items: [Item] = [], rawText: String = "") {
         self.targets = targets
         self.effectiveFrom = effectiveFrom
         self.items = items
         self.rawText = rawText
     }
-
-    public static let defaultTargets = Targets(kcalMin: 2400, kcalMax: 2800, proteinG: 180, fatMaxG: 75, netCarbsMaxG: 350)
 }
 
 public struct FallbackPortion: Codable, Equatable, Sendable, Identifiable {
@@ -323,6 +326,18 @@ public struct FallbackClient: Sendable {
         var date: String
         var status: String
     }
+    private struct LogMealItemArgs: Encodable {
+        var foodId: String
+        var grams: Double
+        var gramsEstimated: Bool?
+    }
+    private struct LogMealArgs: Encodable {
+        var meal: String
+        var date: String
+        var status: String
+        var idempotencyKey: String
+        var items: [LogMealItemArgs]
+    }
     private struct DeleteEntryArgs: Encodable { var entryId: String }
     private struct LogWeightArgs: Encodable { var weightLb: Double; var date: String }
     private struct WeightTrendArgs: Encodable { var days: Int }
@@ -373,6 +388,17 @@ public struct FallbackClient: Sendable {
     @discardableResult
     public func logFood(foodId: String, grams: Double, meal: String, date: String, status: String = "eaten") async throws -> String {
         let res = try await callTool("log_food", args: LogFoodArgs(foodId: foodId, grams: grams, meal: meal, date: date, status: status))
+        if res.isError { throw APIError.server(status: 400, message: res.text) }
+        return res.text
+    }
+
+    /// Logs a single database/external food via `POST /v1/tools/log_meal` with an `idempotencyKey`,
+    /// so retries after a dropped response or timeout never create duplicate entries.
+    @discardableResult
+    public func logMealFood(foodId: String, grams: Double, gramsEstimated: Bool = false, meal: String, date: String, status: String = "eaten", idempotencyKey: String) async throws -> String {
+        let item = LogMealItemArgs(foodId: foodId, grams: grams, gramsEstimated: gramsEstimated ? true : nil)
+        let args = LogMealArgs(meal: meal, date: date, status: status, idempotencyKey: idempotencyKey, items: [item])
+        let res = try await callTool("log_meal", args: args)
         if res.isError { throw APIError.server(status: 400, message: res.text) }
         return res.text
     }
@@ -483,14 +509,19 @@ public struct FallbackClient: Sendable {
     public struct StateBundle: Equatable, Sendable {
         public var snapshot: Snapshot
         public var day: FallbackDay
-        public var goals: FallbackGoals
+        /// nil when `get_goals` failed; non-nil with `targets == nil` when the server reports no goals set.
+        public var goals: FallbackGoals?
+        /// True when `get_goals` failed and `snapshot.targets` kept the last known real goals.
+        public var goalsUsedCached: Bool
         public var slots: [FallbackSlot]
         public var weight: FallbackWeightSummary?
 
-        public init(snapshot: Snapshot, day: FallbackDay, goals: FallbackGoals, slots: [FallbackSlot], weight: FallbackWeightSummary?) {
+        public init(snapshot: Snapshot, day: FallbackDay, goals: FallbackGoals?, goalsUsedCached: Bool = false,
+                    slots: [FallbackSlot], weight: FallbackWeightSummary?) {
             self.snapshot = snapshot
             self.day = day
             self.goals = goals
+            self.goalsUsedCached = goalsUsedCached
             self.slots = slots
             self.weight = weight
         }
@@ -498,10 +529,51 @@ public struct FallbackClient: Sendable {
 
     /// Fetches all current data via existing production routes and constructs a `Snapshot`
     /// compatible with the Apple Watch app, complications, and widgets.
-    public func fetchState(date: String, cursor: Int, usuals: [Snapshot.Food] = [], now: Date = .now) async throws -> StateBundle {
+    public func fetchState(
+        date: String,
+        cursor: Int,
+        usuals: [Snapshot.Food] = [],
+        previousTargets: Targets? = nil,
+        knownSlots: [FallbackSlot] = [],
+        now: Date = .now
+    ) async throws -> StateBundle {
         let day = try await getDay(date: date)
-        let goals = (try? await getGoals(date: date)) ?? FallbackGoals(targets: FallbackGoals.defaultTargets)
-        let slots = (try? await listMealSlots()) ?? []
+
+        let fetchedGoals: FallbackGoals?
+        do {
+            fetchedGoals = try await getGoals(date: date)
+        } catch APIError.unpaired {
+            throw APIError.unpaired
+        } catch {
+            fetchedGoals = nil
+        }
+
+        let slots: [FallbackSlot]
+        do {
+            let liveSlots = try await listMealSlots()
+            slots = liveSlots.isEmpty ? knownSlots : liveSlots
+        } catch APIError.unpaired {
+            throw APIError.unpaired
+        } catch {
+            slots = knownSlots
+        }
+
+        let resolvedTargets: Targets
+        let goalsUsedCached: Bool
+        if let fetchedGoals {
+            // Server answered: use parsed targets, or zero-targets (no goals set) — never invent defaults.
+            resolvedTargets = fetchedGoals.targets ?? Targets(kcalMin: 0, kcalMax: 0, proteinG: 0)
+            goalsUsedCached = false
+        } else if let previousTargets, previousTargets.kcalMax > 0 {
+            // get_goals failed transiently: preserve last known real goals.
+            resolvedTargets = previousTargets
+            goalsUsedCached = true
+        } else {
+            // No goals known: zero-targets causes Snapshot.glance(on:) to return nil so UI shows "Goals unavailable".
+            resolvedTargets = Targets(kcalMin: 0, kcalMax: 0, proteinG: 0)
+            goalsUsedCached = false
+        }
+
         let weight = try? await getWeightTrend(days: 14)
         let savedMeals = (try? await listSavedMeals()) ?? []
         let priorDays = await weekTotals(containing: date)
@@ -510,6 +582,7 @@ public struct FallbackClient: Sendable {
             slots.flatMap { slot -> [(String, FallbackSlot)] in
                 var pairs = [(slot.name.lowercased(), slot)]
                 if let slug = slot.slug { pairs.append((slug.lowercased(), slot)) }
+                pairs.append((slot.id.uuidString.lowercased(), slot))
                 return pairs
             },
             uniquingKeysWith: { first, _ in first }
@@ -520,31 +593,19 @@ public struct FallbackClient: Sendable {
         let sortedDays = daysByDate.values.sorted { $0.date < $1.date }
 
         var plannedMeals: [Snapshot.Meal] = []
-        var lastEatenMeal: Snapshot.Meal?
         for section in day.slots {
-            let slotId = slotByKey[section.slotKey.lowercased()]?.id ?? slots.first?.id ?? UUID()
-            let slotName = slotByKey[section.slotKey.lowercased()]?.name ?? section.slotKey.capitalized
-            let plannedItems = section.entries.filter(\.isPlanned)
+            // Only offer "Eat <planned>" when we know the real slot UUID and the planned entries have IDs for move_entry.
+            guard let matchedSlot = slotByKey[section.slotKey.lowercased()] else { continue }
+            let plannedItems = section.entries.filter { $0.isPlanned && $0.entryId != nil }
             if !plannedItems.isEmpty {
                 plannedMeals.append(Snapshot.Meal(
                     date: date,
-                    slotId: slotId,
-                    slotName: slotName,
+                    slotId: matchedSlot.id,
+                    slotName: matchedSlot.name,
                     items: plannedItems.map(\.name),
                     kcal: plannedItems.reduce(0) { $0 + $1.kcal },
                     proteinG: plannedItems.reduce(0) { $0 + $1.proteinG }
                 ))
-            }
-            let eatenItems = section.entries.filter { !$0.isPlanned }
-            if !eatenItems.isEmpty {
-                lastEatenMeal = Snapshot.Meal(
-                    date: date,
-                    slotId: slotId,
-                    slotName: slotName,
-                    items: eatenItems.map(\.name),
-                    kcal: eatenItems.reduce(0) { $0 + $1.kcal },
-                    proteinG: eatenItems.reduce(0) { $0 + $1.proteinG }
-                )
             }
         }
 
@@ -559,11 +620,12 @@ public struct FallbackClient: Sendable {
             cursor: max(1, cursor),
             generatedAt: ISO.whole(now),
             date: date,
-            targets: goals.targets,
+            targets: resolvedTargets,
             days: sortedDays,
             slots: slots.map(\.snapshotSlot),
             planned: plannedMeals,
-            lastMeal: lastEatenMeal,
+            // Hide "Repeat last meal" in fallback mode: get_day does not expose foodIds to safely re-log.
+            lastMeal: nil,
             yesterday: [],
             usuals: Snapshot.Usuals(version: "fallback-\(max(1, cursor))", foods: usuals),
             savedMeals: savedMeals,
@@ -574,59 +636,193 @@ public struct FallbackClient: Sendable {
             health: Snapshot.Health(writesOn: false, pending: 0)
         )
 
-        return StateBundle(snapshot: snapshot, day: day, goals: goals, slots: slots, weight: weight)
+        return StateBundle(snapshot: snapshot, day: day, goals: fetchedGoals, goalsUsedCached: goalsUsedCached, slots: slots, weight: weight)
     }
 
     /// Drains queued native/Watch events through existing production `/v1/tools/*` routes.
-    /// Unsupported native-only events are settled cleanly so the queue never blocks.
+    /// Uses a non-blocking cross-process file lock to prevent concurrent drains across app/widget/intents,
+    /// sends `.food` via idempotent `log_meal` keyed by event ID, passes slot UUIDs directly so logs never
+    /// misroute to breakfast when slots cannot be fetched, supports `.confirmSlot` via `move_entry`, and
+    /// refuses to blindly resend non-idempotent events (`.savedMeal`, `.voice`) after an ambiguous timeout.
     @discardableResult
     public func drainOutbox(_ outbox: Outbox, slots: [FallbackSlot], defaultDate: String) async throws -> [EventResult] {
-        let waiting = try outbox.waiting()
-        guard !waiting.isEmpty else { return [] }
-        let batch = try outbox.markSending(waiting.map(\.id))
-        var results: [EventResult] = []
-        let defaultMeal = slots.first?.apiKey ?? "breakfast"
+        guard let lock = try FallbackDrainLock.tryAcquire(folder: outbox.file.deletingLastPathComponent()) else {
+            return []
+        }
+        defer { lock.release() }
 
-        func mealArg(for slotId: UUID?) -> String {
-            if let slotId, let found = slots.first(where: { $0.id == slotId }) {
-                return found.apiKey
+        let waitingRows = try outbox.rows(.waiting)
+        guard !waitingRows.isEmpty else { return [] }
+        var availableSlots = slots
+        var results: [EventResult] = []
+
+        // Cancel any still-unsent waiting events that already have an .undo queued behind them.
+        for row in waitingRows {
+            if case let .undo(targetId) = row.event.body, try outbox.cancelIfUnsent(targetId) {
+                let idStr = row.id.uuidString.lowercased()
+                let summary = "Undone before sending"
+                try outbox.settle(row.id, .done, message: summary)
+                results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
             }
-            return defaultMeal
         }
 
-        for event in batch {
-            let idStr = event.id.uuidString.lowercased()
+        func mealArg(for slotId: UUID?, capturedAt: Date) -> String? {
+            if let slotId {
+                if let found = availableSlots.first(where: { $0.id == slotId }) {
+                    return found.apiKey
+                }
+                // Existing production resolveSlot accepts a lowercase slot UUID directly.
+                return slotId.uuidString.lowercased()
+            }
+            guard !availableSlots.isEmpty else { return nil }
+            let assigned = MealTime.assign(at: capturedAt, slots: availableSlots.map(\.snapshotSlot))
+            if let assignedId = assigned.slot, let found = availableSlots.first(where: { $0.id == assignedId }) {
+                return found.apiKey
+            }
+            return availableSlots.first?.apiKey
+        }
+
+        func ensureSlotsLoaded() async throws {
+            if availableSlots.isEmpty {
+                let fetched = try await listMealSlots()
+                if !fetched.isEmpty { availableSlots = fetched }
+            }
+        }
+
+        for row in waitingRows {
+            let idStr = row.id.uuidString.lowercased()
+            let isNonIdempotent: Bool
+            switch row.event.body {
+            case .savedMeal, .voice: isNonIdempotent = true
+            default: isNonIdempotent = false
+            }
+
+            if isNonIdempotent, row.attempts > 0 {
+                let msg = "Previous send did not finish cleanly. Check Today before logging again to avoid a duplicate."
+                try outbox.settle(row.id, .refused, message: msg)
+                results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: msg, summary: nil, quarantineId: nil, pendingApprovals: nil))
+                continue
+            }
+
+            // Mark sending one event at a time so later events keep attempts == 0 if an earlier one fails.
+            guard let event = try outbox.markSending([row.id]).first else { continue }
             let day = event.date ?? defaultDate
             do {
                 switch event.body {
-                case let .food(foodId, grams, _):
-                    let summary = try await logFood(foodId: foodId.uuidString.lowercased(), grams: grams, meal: mealArg(for: event.slot), date: day)
+                case let .food(foodId, grams, estimated):
+                    var meal = mealArg(for: event.slot, capturedAt: event.capturedAt)
+                    if meal == nil {
+                        try await ensureSlotsLoaded()
+                        meal = mealArg(for: event.slot, capturedAt: event.capturedAt)
+                    }
+                    guard let resolvedMeal = meal else {
+                        let msg = "Could not read meal slots from the server; waiting to retry."
+                        try outbox.revertAttempt(event.id)
+                        try outbox.note(event.id, message: msg)
+                        throw APIError.unreachable(msg)
+                    }
+                    let summary = try await logMealFood(
+                        foodId: foodId.uuidString.lowercased(),
+                        grams: grams,
+                        gramsEstimated: estimated,
+                        meal: resolvedMeal,
+                        date: day,
+                        idempotencyKey: idStr
+                    )
                     try outbox.settle(event.id, .done, message: summary)
                     results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
+
+                case .confirmSlot:
+                    guard let slotId = event.slot else {
+                        let msg = "No meal slot specified for planned meal."
+                        try outbox.settle(event.id, .refused, message: msg)
+                        results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: msg, summary: nil, quarantineId: nil, pendingApprovals: nil))
+                        continue
+                    }
+                    if availableSlots.first(where: { $0.id == slotId }) == nil {
+                        let fetched = try await listMealSlots()
+                        if !fetched.isEmpty { availableSlots = fetched }
+                    }
+                    guard let slot = availableSlots.first(where: { $0.id == slotId }) else {
+                        let msg = "Could not read meal slots from the server; waiting to retry."
+                        try outbox.revertAttempt(event.id)
+                        try outbox.note(event.id, message: msg)
+                        throw APIError.unreachable(msg)
+                    }
+                    let dayData = try await getDay(date: day)
+                    let matchingKeys: Set<String> = Set([slot.name.lowercased(), slot.slug?.lowercased(), slot.id.uuidString.lowercased()].compactMap { $0 })
+                    let plannedIds = dayData.slots
+                        .filter { matchingKeys.contains($0.slotKey.lowercased()) }
+                        .flatMap(\.entries)
+                        .filter(\.isPlanned)
+                        .compactMap(\.entryId)
+                    for entryId in plannedIds {
+                        _ = try await confirmEntry(id: entryId)
+                    }
+                    let summary = plannedIds.isEmpty ? "\(slot.name) already eaten" : "Marked \(slot.name) eaten"
+                    try outbox.settle(event.id, .done, message: summary)
+                    results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
+
                 case let .savedMeal(savedMealId):
-                    let summary = try await logSavedMeal(id: savedMealId, meal: event.slot.map { mealArg(for: $0) }, date: day)
+                    let meal = event.slot.map { mealArg(for: $0, capturedAt: event.capturedAt) ?? $0.uuidString.lowercased() }
+                    let summary = try await logSavedMeal(id: savedMealId, meal: meal, date: day)
                     try outbox.settle(event.id, .done, message: summary)
                     results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
+
                 case let .weight(lb, _, _):
                     let summary = try await logWeight(weightLb: lb, date: day)
                     try outbox.settle(event.id, .done, message: summary)
                     results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
+
                 case let .voice(text):
-                    let summary = try await logVoice(transcript: text, date: day, slot: event.slot.map { mealArg(for: $0) })
+                    let slot = event.slot.map { mealArg(for: $0, capturedAt: event.capturedAt) ?? $0.uuidString.lowercased() }
+                    let summary = try await logVoice(transcript: text, date: day, slot: slot)
                     try outbox.settle(event.id, .done, message: summary)
                     results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
-                case .confirmSlot, .repeatMeal, .scale, .biometric, .claim, .discard, .undo:
+
+                case let .undo(targetId):
+                    if try outbox.cancelIfUnsent(targetId) {
+                        let summary = "Undone before sending"
+                        try outbox.settle(event.id, .done, message: summary)
+                        results.append(EventResult(id: idStr, status: "applied", duplicate: false, message: nil, summary: summary, quarantineId: nil, pendingApprovals: nil))
+                    } else {
+                        let msg = "Undo is not supported in API token mode. Swipe to delete the entry in Today."
+                        try outbox.settle(event.id, .refused, message: msg)
+                        results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: msg, summary: nil, quarantineId: nil, pendingApprovals: nil))
+                    }
+
+                case .repeatMeal, .scale, .biometric, .claim, .discard:
                     let msg = "Not supported in API token mode."
                     try outbox.settle(event.id, .refused, message: msg)
                     results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: msg, summary: nil, quarantineId: nil, pendingApprovals: nil))
                 }
             } catch APIError.unpaired {
+                try outbox.revertAttempt(event.id)
                 try outbox.note(event.id, message: APIError.unpaired.localizedDescription)
                 throw APIError.unpaired
+            } catch let APIError.server(status, msg) where status == 429 {
+                try outbox.revertAttempt(event.id)
+                try outbox.note(event.id, message: msg)
+                throw APIError.server(status: status, message: msg)
+            } catch let APIError.server(status, msg) where status == 503 && msg.localizedCaseInsensitiveContains("not configured") {
+                try outbox.settle(event.id, .refused, message: msg)
+                results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: msg, summary: nil, quarantineId: nil, pendingApprovals: nil))
             } catch let APIError.unreachable(msg) {
+                if isNonIdempotent {
+                    let refuseMsg = "Connection lost while sending. Check Today before trying again so it isn't logged twice."
+                    try outbox.settle(event.id, .refused, message: refuseMsg)
+                    results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: refuseMsg, summary: nil, quarantineId: nil, pendingApprovals: nil))
+                    throw APIError.unreachable(msg)
+                }
                 try outbox.note(event.id, message: msg)
                 throw APIError.unreachable(msg)
-            } catch let APIError.server(status, msg) where status >= 500 || status == 429 {
+            } catch let APIError.server(status, msg) where status >= 500 {
+                if isNonIdempotent {
+                    let refuseMsg = "Server error (\(status)) while sending. Check Today before trying again so it isn't logged twice."
+                    try outbox.settle(event.id, .refused, message: refuseMsg)
+                    results.append(EventResult(id: idStr, status: "rejected", duplicate: false, message: refuseMsg, summary: nil, quarantineId: nil, pendingApprovals: nil))
+                    throw APIError.server(status: status, message: msg)
+                }
                 try outbox.note(event.id, message: msg)
                 throw APIError.server(status: status, message: msg)
             } catch {
@@ -636,6 +832,48 @@ public struct FallbackClient: Sendable {
             }
         }
         return results
+    }
+}
+
+/// Cross-process and in-process non-blocking file lock (`flock`) preventing concurrent fallback drains
+/// across the app, widgets, and App Intents.
+private final class FallbackDrainLock: @unchecked Sendable {
+    private let handle: FileHandle
+    private var released = false
+
+    private init(handle: FileHandle) {
+        self.handle = handle
+    }
+
+    static func tryAcquire(folder: URL) throws -> FallbackDrainLock? {
+        let lockURL = folder.appendingPathComponent("fallback-drain.lock")
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forUpdating: lockURL)
+        } catch {
+            _ = FileManager.default.createFile(atPath: lockURL.path, contents: nil)
+            handle = try FileHandle(forUpdating: lockURL)
+        }
+        if flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) == 0 {
+            return FallbackDrainLock(handle: handle)
+        }
+        let code = errno
+        try? handle.close()
+        if code == EWOULDBLOCK || code == EAGAIN {
+            return nil
+        }
+        throw StoreError(description: "Could not lock fallback drain (\(code)).")
+    }
+
+    func release() {
+        guard !released else { return }
+        released = true
+        _ = flock(handle.fileDescriptor, LOCK_UN)
+        try? handle.close()
+    }
+
+    deinit {
+        release()
     }
 }
 
@@ -830,7 +1068,7 @@ public enum FallbackParser {
     public static func parseGoals(_ text: String) -> FallbackGoals {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("No goals were set") {
-            return FallbackGoals(targets: FallbackGoals.defaultTargets, items: [], rawText: text)
+            return FallbackGoals(targets: nil, items: [], rawText: text)
         }
         let effectiveFrom = firstCaptures(#"in force since\s+(\d{4}-\d{2}-\d{2})"#, in: trimmed)?.first
         let body: String
@@ -840,9 +1078,9 @@ public enum FallbackParser {
             body = trimmed
         }
 
-        var kcalMin = FallbackGoals.defaultTargets.kcalMin
-        var kcalMax = FallbackGoals.defaultTargets.kcalMax
-        var proteinG = FallbackGoals.defaultTargets.proteinG
+        var kcalMin: Double? = nil
+        var kcalMax: Double? = nil
+        var proteinG: Double? = nil
         var fatMaxG: Double? = nil
         var netCarbsMaxG: Double? = nil
         var carbsFallbackMaxG: Double? = nil
@@ -882,13 +1120,18 @@ public enum FallbackParser {
             }
         }
 
-        let targets = Targets(
-            kcalMin: kcalMin,
-            kcalMax: kcalMax,
-            proteinG: proteinG,
-            fatMaxG: fatMaxG,
-            netCarbsMaxG: netCarbsMaxG ?? carbsFallbackMaxG
-        )
+        let targets: Targets?
+        if let kcalMin, let kcalMax, kcalMax > 0, let proteinG {
+            targets = Targets(
+                kcalMin: kcalMin,
+                kcalMax: kcalMax,
+                proteinG: proteinG,
+                fatMaxG: fatMaxG,
+                netCarbsMaxG: netCarbsMaxG ?? carbsFallbackMaxG
+            )
+        } else {
+            targets = nil
+        }
         return FallbackGoals(targets: targets, effectiveFrom: effectiveFrom, items: items, rawText: text)
     }
 

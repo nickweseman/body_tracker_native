@@ -144,9 +144,11 @@ final class BodyTrackerTests: XCTestCase {
         var watch = WatchStore()
         let firstPhoneState = WatchLink.shared.currentState()
         XCTAssertTrue(firstPhoneState.paired, "Watch should treat a fallback session as connected")
+        XCTAssertFalse(firstPhoneState.canUndo, "Watch should hide Undo last log in fallback mode")
         let encodedBefore = try XCTUnwrap(WatchMessage.encode(fitting: firstPhoneState))
         let decodedBefore = try XCTUnwrap(WatchMessage.decode(PhoneState.self, from: encodedBefore))
         XCTAssertTrue(watch.receive(decodedBefore))
+        XCTAssertFalse(watch.phone.canUndo)
         let beforeGlance = try XCTUnwrap(watch.shown?.glance(on: today))
         XCTAssertEqual(beforeGlance.kcalLeft, 2800)
         XCTAssertEqual(beforeGlance.proteinLeft, 180)
@@ -164,6 +166,12 @@ final class BodyTrackerTests: XCTestCase {
         let afterGlance = try XCTUnwrap(watch.shown?.glance(on: today))
         XCTAssertEqual(afterGlance.kcalLeft, 2496)
         XCTAssertEqual(afterGlance.proteinLeft, 170)
+
+        // When targets are unavailable (kcalMax == 0), Glance is nil rather than inventing defaults.
+        var noGoalsSnap = afterSnap
+        noGoalsSnap.cursor = 3
+        noGoalsSnap.targets = Targets(kcalMin: 0, kcalMax: 0, proteinG: 0)
+        XCTAssertNil(noGoalsSnap.glance(on: today))
     }
 
     // MARK: Pictures

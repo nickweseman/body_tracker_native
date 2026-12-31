@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var fallbackDay: FallbackDay?
     @Published private(set) var fallbackGoals: FallbackGoals?
+    @Published private(set) var fallbackGoalsUsingCached = false
     @Published private(set) var fallbackSlots: [FallbackSlot] = []
     @Published private(set) var fallbackWeight: FallbackWeightSummary?
     @Published private(set) var waiting = 0
@@ -187,7 +188,10 @@ final class AppModel: ObservableObject {
             if Vault.isFallback {
                 let (_, bundle) = try await Hub.syncFallback(timeout: 20)
                 fallbackDay = bundle.day
-                fallbackGoals = bundle.goals
+                if let goals = bundle.goals {
+                    fallbackGoals = goals
+                }
+                fallbackGoalsUsingCached = bundle.goalsUsedCached
                 if !bundle.slots.isEmpty { fallbackSlots = bundle.slots }
                 fallbackWeight = bundle.weight
             } else {
@@ -220,6 +224,7 @@ final class AppModel: ObservableObject {
         Hub.clearFallbackLocal()
         fallbackDay = nil
         fallbackGoals = nil
+        fallbackGoalsUsingCached = false
         fallbackSlots = []
         fallbackWeight = nil
         sessionMode = .paired
@@ -235,6 +240,8 @@ final class AppModel: ObservableObject {
         Log.add("connected via api token")
         Hub.snapshots.clear()
         Hub.clearFallbackLocal()
+        fallbackGoals = nil
+        fallbackGoalsUsingCached = false
         fallbackSlots = slots
         sessionMode = .fallback
         isPaired = false
@@ -250,6 +257,7 @@ final class AppModel: ObservableObject {
         isPaired = false
         fallbackDay = nil
         fallbackGoals = nil
+        fallbackGoalsUsingCached = false
         fallbackSlots = []
         fallbackWeight = nil
         sheet = nil
@@ -268,6 +276,7 @@ final class AppModel: ObservableObject {
         isPaired = false
         fallbackDay = nil
         fallbackGoals = nil
+        fallbackGoalsUsingCached = false
         fallbackSlots = []
         fallbackWeight = nil
         sheet = nil
