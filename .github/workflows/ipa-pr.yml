@@ -1,0 +1,151 @@
+name: IPA Build & Verify
+on:
+  push:
+    branches: ['mc/*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipa-pr-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  PHONE: iPhone 17
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci --omit=optional && npm run web:build
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: web
+          path: |
+            build/public
+            build/capacitor.config.json
+          if-no-files-found: error
+
+  ipa:
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v7
+        with: { name: web, path: build }
+      - name: Generate the project
+        timeout-minutes: 6
+        run: |
+          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
+          npm ci --no-audit --no-fund
+          brew install --quiet xcodegen
+          xcodegen
+      - name: Archive
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 1080 xcodebuild archive -project BodyTracker.xcodeproj -scheme BodyTracker -destination 'generic/platform=iOS' \
+            -archivePath build/BodyTracker.xcarchive CODE_SIGNING_ALLOWED=NO "BUILD_SHA=${GITHUB_SHA::7}" 2>&1 | tee build/archive.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|warning: .*\.swift|\*\* ' || { grep -B2 -A6 'error:' build/archive.log | head -80; exit 1; }
+      - name: Package and inspect (macOS)
+        run: |
+          set -o pipefail
+          sha=${GITHUB_SHA::7}
+          node scripts/run.mjs 240 node scripts/package.mjs 2>&1 | tee build/package.log
+          { node scripts/inspect-ipa.mjs build/BodyTracker.ipa $sha && node scripts/inspect-ipa.mjs build/BodyTracker-phone-only.ipa $sha --phone-only \
+            && node scripts/inspect-ipa.mjs build/BodyTracker-ask.ipa $sha --ask && node scripts/inspect-ipa.mjs build/BodyTracker-unsigned.ipa $sha --unsigned; } | tee build/ipa-report.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ipa
+          path: |
+            build/*.ipa
+            build/ipa-report.txt
+            build/*.log
+
+  ipa-inspect-linux:
+    needs: ipa
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: ipa, path: build/ipa-artifact }
+      - name: Run static IPA assertions (Linux)
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:7}"
+          upstream=$(tr -d '\r\n' < web/UPSTREAM_COMMIT)
+          report="build/ipa-static-report.txt"
+          : > "$report"
+          status=0
+          inspect_one() {
+            local file="$1"
+            shift
+            if [ ! -f "$file" ]; then
+              echo "FAIL  missing expected IPA file: $file" | tee -a "$report"
+              status=1
+              return
+            fi
+            python3 scripts/inspect-ipa-linux.py "$file" --expected-sha "$short_sha" --upstream-commit "$upstream" "$@" 2>&1 | tee -a "$report" || status=1
+            echo "" | tee -a "$report"
+          }
+          inspect_one build/ipa-artifact/BodyTracker.ipa
+          inspect_one build/ipa-artifact/BodyTracker-phone-only.ipa --phone-only
+          inspect_one build/ipa-artifact/BodyTracker-ask.ipa --ask
+          inspect_one build/ipa-artifact/BodyTracker-unsigned.ipa --unsigned
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ipa-static-inspection-report-pr
+          path: build/ipa-static-report.txt
+          if-no-files-found: warn
+
+  ios-unit-tests:
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v7
+        with: { name: web, path: build }
+      - name: Generate the project
+        timeout-minutes: 6
+        run: |
+          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
+          npm ci --no-audit --no-fund
+          brew install --quiet xcodegen
+          xcodegen
+      - name: Boot iPhone simulator
+        timeout-minutes: 6
+        run: |
+          node scripts/run.mjs 60 xcrun simctl list devices available > build/devices.log
+          id=$(grep -F "    $PHONE (" build/devices.log | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
+          echo "PHONE_ID=$id" >> "$GITHUB_ENV"
+          node scripts/run.mjs 240 xcrun simctl bootstatus "$id" -b
+      - name: Run iOS unit tests (BodyTrackerTests)
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 900 xcodebuild test -project BodyTracker.xcodeproj -scheme BodyTrackerTests -derivedDataPath build/dd \
+            -destination "platform=iOS Simulator,id=$PHONE_ID" -parallel-testing-enabled NO -resultBundlePath build/unit.xcresult 2>&1 | tee build/unit.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|Test Case|\*\* ' || { tail -80 build/unit.log; exit 1; }
+      - name: Build Watch app (simulator)
+        run: |
+          set -o pipefail
+          node scripts/run.mjs 720 xcodebuild build -project BodyTracker.xcodeproj -scheme BodyTrackerWatch -derivedDataPath build/watch-dd \
+            -destination 'generic/platform=watchOS Simulator' 2>&1 | tee build/watch-build.log \
+            | grep --line-buffered -E '^[0-9:]+ |error:|\*\* ' || { grep -B2 -A6 'error:' build/watch-build.log | head -80; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-unit-tests
+          path: build/*.log

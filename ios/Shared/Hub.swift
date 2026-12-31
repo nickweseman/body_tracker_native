@@ -10,6 +10,32 @@ enum Hub {
     static func outbox() throws -> Outbox { try Outbox(folder: AppGroup.folder, owner: AppGroup.isApp) }
 
     static func api(timeout: TimeInterval = 20) -> API { API(Server(timeout: timeout)) }
+    static func fallbackClient(timeout: TimeInterval = 20) -> FallbackClient { FallbackClient(FallbackTransport(timeout: timeout)) }
+
+    private static let fallbackUsualsFile = AppGroup.folder.appendingPathComponent("fallback-usuals.json")
+
+    static func loadFallbackUsuals() -> [Snapshot.Food] {
+        (try? Data(contentsOf: fallbackUsualsFile)).flatMap { try? ISO.decoder().decode([Snapshot.Food].self, from: $0) } ?? []
+    }
+
+    static func rememberFallbackFood(_ food: Snapshot.Food) {
+        var list = loadFallbackUsuals().filter { $0.id != food.id }
+        list.insert(food, at: 0)
+        if list.count > 12 { list = Array(list.prefix(12)) }
+        try? ISO.encoder().encode(list).write(to: fallbackUsualsFile, options: .atomic)
+    }
+
+    static func clearFallbackLocal() {
+        try? FileManager.default.removeItem(at: fallbackUsualsFile)
+        AppGroup.defaults.removeObject(forKey: "fallbackCursor")
+    }
+
+    static func nextFallbackCursor() -> Int {
+        let current = max(AppGroup.defaults.integer(forKey: "fallbackCursor"), snapshots.load()?.cursor ?? 0)
+        let next = current + 1
+        AppGroup.defaults.set(next, forKey: "fallbackCursor")
+        return next
+    }
 
     static var today: String { Day.key(.now) }
 
@@ -28,6 +54,9 @@ enum Hub {
     /// Sends what is waiting and fetches the current numbers. An error means they are still waiting.
     @discardableResult
     static func sync(timeout: TimeInterval = 20) async throws -> Sync.Report {
+        if Vault.isFallback {
+            return try await syncFallback(timeout: timeout).report
+        }
         guard Vault.isPaired else { throw APIError.unpaired }
         let api = Self.api(timeout: timeout), day = today
         do {
@@ -39,6 +68,26 @@ enum Hub {
             return report
         } catch {
             Log.add("sync failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    /// Syncs in fallback mode using only existing production `/v1/tools/*` (+ `/v1/health/export`) routes.
+    @discardableResult
+    static func syncFallback(date: String? = nil, timeout: TimeInterval = 20) async throws -> (report: Sync.Report, bundle: FallbackClient.StateBundle) {
+        guard Vault.isFallback else { throw APIError.unpaired }
+        let client = fallbackClient(timeout: timeout)
+        let targetDate = date ?? today
+        do {
+            let slots = (try? await client.listMealSlots()) ?? []
+            let results = try await client.drainOutbox(outbox(), slots: slots, defaultDate: today)
+            let bundle = try await client.fetchState(date: targetDate, cursor: nextFallbackCursor(), usuals: loadFallbackUsuals())
+            if targetDate == today, try snapshots.save(bundle.snapshot) { WidgetCenter.shared.reloadAllTimelines() }
+            for result in results { Log.add("fallback event \(result.status)") }
+            AppGroup.defaults.set(Date.now, forKey: "lastSync")
+            return (Sync.Report(results: results, snapshot: bundle.snapshot), bundle)
+        } catch {
+            Log.add("fallback sync failed: \(error.localizedDescription)")
             throw error
         }
     }

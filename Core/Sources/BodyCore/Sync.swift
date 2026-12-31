@@ -84,6 +84,11 @@ public struct Sync: Sendable {
         public var results: [EventResult] = []
         /// The state after these events, if the server sent one.
         public var snapshot: Snapshot?
+
+        public init(results: [EventResult] = [], snapshot: Snapshot? = nil) {
+            self.results = results
+            self.snapshot = snapshot
+        }
     }
 
     private struct Batch: Encodable {

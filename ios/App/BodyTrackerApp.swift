@@ -46,9 +46,12 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            if app.isPaired {
+            switch app.sessionMode {
+            case .paired:
                 WebScreen().ignoresSafeArea()
-            } else {
+            case .fallback:
+                FallbackHomeView().environmentObject(app)
+            case .none:
                 PairView()
             }
         }

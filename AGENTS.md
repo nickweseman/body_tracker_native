@@ -35,6 +35,13 @@ What the runs of f0e09e4 showed, and what this commit changed:
   Python 3, parses binary/XML plists and Mach-O `LC_CODE_SIGNATURE` entitlements without macOS tools), regression suite
   `tests/inspect-ipa-linux.test.mjs`, and Linux `ubuntu-latest` fast-lane workflow `.github/workflows/ipa-inspect.yml` (downloads
   the latest unexpired `ipa` artifact and fails on any named assertion failure; leaves `.github/workflows/ios.yml` untouched).
+- Issue #5 (2026-12-30, existing-backend fallback login on `mc/issue-5` targeting `ci-build`): added bearer API token fallback connect
+  path alongside the unchanged pairing-link flow (`PairView.swift`, `Vault.Key.apiToken`, `Server.connectFallback`, `FallbackAPI.swift`
+  in `BodyCore`, native `FallbackHomeView.swift`, `Hub.syncFallback`, and `WatchLink` fallback session sync) using only existing
+  production `/v1/tools/*` (+ `/v1/health/export` weekly fallback when `agentHistory` is off; `/v1/voice/log` for Watch dictation),
+  with Core tests (`FallbackTests.swift`), iOS unit tests (`BodyTrackerTests.swift`), real-server contract tests (`backend.test.mjs`),
+  and PR IPA build + Linux inspection workflow (`.github/workflows/ipa-pr.yml`). Local: `npm test` 18/18, `web:build` pass,
+  `test:contract` 9/9 local (1 Docker-only skipped), `server-tests` 512/512. Mac IPA + Swift/iOS tests verified in CI.
 - iOS run 52599063433: everything compiled on a Mac, `ipa`, the tests inside the app and the Watch screenshots passed.
 - `phone-simulator`, five tests of the screens. The app itself worked: Today was on the screen with its foods.
   - A food on Today is one web **button** ("Test oats Test oats 80 g 304 kcal"), not a text. The tests look for that now.

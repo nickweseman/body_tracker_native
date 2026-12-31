@@ -453,6 +453,7 @@ final class HealthSync: ObservableObject {
     }
 
     func refreshStatus() async {
+        guard Vault.isPaired else { return }
         do { status = try await Hub.api().get("/v1/native/health/status") } catch { problem = error.localizedDescription }
     }
 

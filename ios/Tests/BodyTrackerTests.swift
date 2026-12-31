@@ -95,12 +95,75 @@ final class BodyTrackerTests: XCTestCase {
 
     func testABackupHoldsNoSecretsAndComesBack() async throws {
         try Vault.write(.deviceToken, "btd_secret")
+        try Vault.write(.apiToken, "phrase-secret-do-not-leak")
         try Hub.outbox().add(Event(.voice("two test eggs"), date: Hub.today))
         let file = try await Backup.make()
         let text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(text.contains("btd_"))
+        XCTAssertFalse(text.contains("phrase-secret-do-not-leak"))
         XCTAssertEqual(try Backup.restore(file), 1)
         XCTAssertEqual(try Hub.outbox().count(.waiting), 1, "Restoring twice is still one")
+    }
+
+    func testFallbackKeychainAndSessionModeWithoutPairingLink() throws {
+        XCTAssertEqual(Vault.sessionMode, .none)
+        XCTAssertFalse(Vault.isPaired)
+        XCTAssertFalse(Vault.isFallback)
+        XCTAssertFalse(Vault.isConnected)
+
+        try Vault.write(.server, "https://example.invalid")
+        try Vault.write(.apiToken, "meadow-harbor-quartz")
+        XCTAssertFalse(Vault.isPaired)
+        XCTAssertTrue(Vault.isFallback)
+        XCTAssertTrue(Vault.isConnected)
+        XCTAssertEqual(Vault.sessionMode, .fallback)
+        XCTAssertEqual(Vault.read(.apiToken), "meadow-harbor-quartz")
+
+        Vault.clear()
+        XCTAssertEqual(Vault.sessionMode, .none)
+        XCTAssertNil(Vault.read(.apiToken))
+    }
+
+    func testWatchReceivesFallbackSessionTotalsWithoutPairingLink() throws {
+        // Connect in fallback mode only (no deviceToken, no uiToken)
+        try Vault.write(.server, "https://example.invalid")
+        try Vault.write(.apiToken, "meadow-harbor-quartz")
+        XCTAssertFalse(Vault.isPaired)
+        XCTAssertTrue(Vault.isFallback)
+
+        let today = Hub.today
+        let targets = Targets(kcalMin: 2400, kcalMax: 2800, proteinG: 180, fatMaxG: 75, netCarbsMaxG: 350)
+        var beforeSnap = DemoData.snapshot(at: .now)
+        beforeSnap.cursor = 1
+        beforeSnap.date = today
+        beforeSnap.targets = targets
+        beforeSnap.days = [DayTotals(date: today, eaten: Nutrients(), planned: Nutrients())]
+        beforeSnap.planned = []
+        try Hub.snapshots.save(beforeSnap)
+
+        var watch = WatchStore()
+        let firstPhoneState = WatchLink.shared.currentState()
+        XCTAssertTrue(firstPhoneState.paired, "Watch should treat a fallback session as connected")
+        let encodedBefore = try XCTUnwrap(WatchMessage.encode(fitting: firstPhoneState))
+        let decodedBefore = try XCTUnwrap(WatchMessage.decode(PhoneState.self, from: encodedBefore))
+        XCTAssertTrue(watch.receive(decodedBefore))
+        let beforeGlance = try XCTUnwrap(watch.shown?.glance(on: today))
+        XCTAssertEqual(beforeGlance.kcalLeft, 2800)
+        XCTAssertEqual(beforeGlance.proteinLeft, 180)
+
+        // Simulate phone completing a fallback food log (304 kcal, 10.4g protein) and updating SnapshotStore
+        var afterSnap = beforeSnap
+        afterSnap.cursor = 2
+        afterSnap.days = [DayTotals(date: today, eaten: Nutrients(kcal: 304, proteinG: 10.4, fatG: 5.6, netCarbsG: 40), planned: Nutrients())]
+        try Hub.snapshots.save(afterSnap)
+
+        let secondPhoneState = WatchLink.shared.currentState()
+        let encodedAfter = try XCTUnwrap(WatchMessage.encode(fitting: secondPhoneState))
+        let decodedAfter = try XCTUnwrap(WatchMessage.decode(PhoneState.self, from: encodedAfter))
+        XCTAssertTrue(watch.receive(decodedAfter))
+        let afterGlance = try XCTUnwrap(watch.shown?.glance(on: today))
+        XCTAssertEqual(afterGlance.kcalLeft, 2496)
+        XCTAssertEqual(afterGlance.proteinLeft, 170)
     }
 
     // MARK: Pictures

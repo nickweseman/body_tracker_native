@@ -13,9 +13,14 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
     nonisolated static let refreshTask = "com.nickweseman.bodytracker.refresh"
 
+    @Published private(set) var sessionMode = Vault.sessionMode
     @Published private(set) var isPaired = Vault.isPaired
     @Published var sheet: Screen?
     @Published private(set) var snapshot: Snapshot?
+    @Published private(set) var fallbackDay: FallbackDay?
+    @Published private(set) var fallbackGoals: FallbackGoals?
+    @Published private(set) var fallbackSlots: [FallbackSlot] = []
+    @Published private(set) var fallbackWeight: FallbackWeightSummary?
     @Published private(set) var waiting = 0
     @Published private(set) var refused: [Outbox.Row] = []
     @Published private(set) var recent: [Outbox.Row] = []
@@ -23,6 +28,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var isSyncing = false
     /// Where the web screens should go next.
     @Published var webPath: String?
+
+    var isFallback: Bool { sessionMode == .fallback }
+    var isConnected: Bool { sessionMode != .none }
 
     /// Told to the web screens.
     var onStatus: ([String: Any]) -> Void = { _ in }
@@ -40,6 +48,7 @@ final class AppModel: ObservableObject {
     func launch() {
         #if DEBUG
         TestHooks.launch()
+        sessionMode = Vault.sessionMode
         isPaired = Vault.isPaired
         #endif
         guard !isTesting else { return }
@@ -66,6 +75,7 @@ final class AppModel: ObservableObject {
 
     func becameActive() {
         guard !isTesting else { return }
+        sessionMode = Vault.sessionMode
         isPaired = Vault.isPaired
         ScaleCentral.shared.becameActive()
         takeOpenRequest()
@@ -170,11 +180,19 @@ final class AppModel: ObservableObject {
     }
 
     func syncNow() async {
-        guard Vault.isPaired else { return }
+        guard Vault.isConnected else { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
-            try await Hub.sync()
+            if Vault.isFallback {
+                let (_, bundle) = try await Hub.syncFallback(timeout: 20)
+                fallbackDay = bundle.day
+                fallbackGoals = bundle.goals
+                if !bundle.slots.isEmpty { fallbackSlots = bundle.slots }
+                fallbackWeight = bundle.weight
+            } else {
+                try await Hub.sync()
+            }
             syncProblem = nil
         } catch APIError.unpaired {
             unpaired()
@@ -189,7 +207,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Pairing
+    // MARK: Pairing & Fallback Connect
 
     func pair(_ text: String) async throws {
         guard let link = PairLink(text, allowLocalHTTP: Build.allowsLocalServer) else {
@@ -199,27 +217,65 @@ final class AppModel: ObservableObject {
         Log.add("paired")
         // Another server's numbers must not stay; what waits is kept and sent.
         Hub.snapshots.clear()
+        Hub.clearFallbackLocal()
+        fallbackDay = nil
+        fallbackGoals = nil
+        fallbackSlots = []
+        fallbackWeight = nil
+        sessionMode = .paired
         isPaired = true
         refresh("paired", outside: true)
     }
 
+    func connectFallback(server: String, token: String) async throws {
+        guard let address = FallbackAddress(server, allowLocalHTTP: Build.allowsLocalServer) else {
+            throw APIError.unreachable("Enter a valid https:// server address.")
+        }
+        let slots = try await Server.connectFallback(address, token: token, date: Hub.today)
+        Log.add("connected via api token")
+        Hub.snapshots.clear()
+        Hub.clearFallbackLocal()
+        fallbackSlots = slots
+        sessionMode = .fallback
+        isPaired = false
+        await syncNow()
+    }
+
     /// The server does not know this phone any more. Everything waiting stays.
     func unpaired() {
-        guard isPaired else { return }
-        Log.add("not paired any more")
-        for key in [Vault.Key.deviceToken, .uiToken] { try? Vault.write(key, nil) }
+        guard isConnected else { return }
+        Log.add("disconnected")
+        for key in [Vault.Key.deviceToken, .uiToken, .apiToken] { try? Vault.write(key, nil) }
+        sessionMode = .none
         isPaired = false
+        fallbackDay = nil
+        fallbackGoals = nil
+        fallbackSlots = []
+        fallbackWeight = nil
         sheet = nil
         WidgetCenter.shared.reloadAllTimelines()
+        WatchLink.shared.send()
     }
 
     func signOut() async {
-        struct Empty: Codable {}
-        struct Answer: Decodable { var ok: Bool }
-        _ = try? await Hub.api().send("POST", "/v1/native/unpair", Empty(), as: Answer.self)
-        unpaired()
+        if Vault.isPaired {
+            struct Empty: Codable {}
+            struct Answer: Decodable { var ok: Bool }
+            _ = try? await Hub.api().send("POST", "/v1/native/unpair", Empty(), as: Answer.self)
+        }
+        Vault.clear()
+        sessionMode = .none
+        isPaired = false
+        fallbackDay = nil
+        fallbackGoals = nil
+        fallbackSlots = []
+        fallbackWeight = nil
+        sheet = nil
         Hub.snapshots.clear()
+        Hub.clearFallbackLocal()
         reload()
+        WidgetCenter.shared.reloadAllTimelines()
+        WatchLink.shared.send()
     }
 
     // MARK: Opening
@@ -227,14 +283,14 @@ final class AppModel: ObservableObject {
     func open(_ url: URL) { if let screen = Screen(url) { open(screen) } }
 
     func open(_ screen: Screen) {
-        guard isPaired else { return }
+        guard isConnected else { return }
         switch screen {
         case .today:
             sheet = nil
             webPath = "/"
         case .scan:
             sheet = nil
-            webPath = "/add?scan=1"
+            if isPaired { webPath = "/add?scan=1" }
         default: sheet = screen
         }
     }

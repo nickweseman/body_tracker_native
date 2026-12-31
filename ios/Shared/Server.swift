@@ -72,4 +72,48 @@ struct Server: Transport {
         try Vault.write(.deviceToken, paired.deviceToken)
         try Vault.write(.uiToken, paired.uiToken)
     }
+
+    // MARK: Existing-backend fallback mode
+
+    /// Verifies server address + existing API token against `/v1/tools/*` before saving to Keychain.
+    /// Never logs the token or server address.
+    @discardableResult
+    static func connectFallback(_ address: FallbackAddress, token: String, date: String) async throws -> [FallbackSlot] {
+        let cleaned = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else {
+            throw APIError.server(status: 400, message: "Paste your API token from Settings → Agent access.")
+        }
+        let client = FallbackClient(FallbackTransport(server: address.server, token: cleaned, timeout: 20))
+        let slots: [FallbackSlot]
+        do {
+            slots = try await client.verifyConnection(date: date)
+        } catch APIError.unpaired {
+            throw APIError.server(status: 401, message: "Invalid API token. Check your token in Settings → Agent access.")
+        }
+        Vault.clear()
+        try Vault.write(.server, address.server.absoluteString)
+        try Vault.write(.apiToken, cleaned)
+        return slots
+    }
+}
+
+/// Bearer-authenticated transport for existing production `/v1/*` routes using the Keychain API token
+/// (or an explicit candidate server/token pair during connection verification).
+struct FallbackTransport: Transport {
+    var server: URL?
+    var token: String?
+    var timeout: TimeInterval = 20
+
+    init(server: URL? = nil, token: String? = nil, timeout: TimeInterval = 20) {
+        self.server = server
+        self.token = token
+        self.timeout = timeout
+    }
+
+    func send(_ method: String, _ path: String, _ body: Data?) async throws -> APIResponse {
+        guard let target = server ?? Vault.read(.server).flatMap(URL.init(string:)),
+              let secret = token ?? Vault.read(.apiToken) else { throw APIError.unpaired }
+        let (data, response) = try await Server.request(target, method, path, token: secret, body: body, timeout: timeout)
+        return APIResponse(status: response.statusCode, body: data)
+    }
 }
