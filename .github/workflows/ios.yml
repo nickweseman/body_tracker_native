@@ -1,4 +1,5 @@
-name: iOS
+name: iOS Simulator Tests
+# Build-only IPA packaging runs in ipa-build.yml (IPA Build) so artifact delivery never waits on simulator tests.
 # Hold pushes while this runs: each push is a new place at the back of the queue for a Mac.
 on:
   push:
@@ -8,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-tests-${{ github.ref }}
   cancel-in-progress: false
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -30,45 +31,6 @@ jobs:
             build/public
             build/capacitor.config.json
           if-no-files-found: error
-
-  ipa:
-    needs: web
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - uses: actions/download-artifact@v7
-        with: { name: web, path: build }
-      - name: Generate the project
-        timeout-minutes: 6
-        run: |
-          sudo systemsetup -settimezone America/Chicago >/dev/null 2>&1 || true
-          npm ci --no-audit --no-fund
-          brew install --quiet xcodegen
-          xcodegen
-      - name: Archive
-        run: |
-          set -o pipefail
-          node scripts/run.mjs 1080 xcodebuild archive -project BodyTracker.xcodeproj -scheme BodyTracker -destination 'generic/platform=iOS' \
-            -archivePath build/BodyTracker.xcarchive CODE_SIGNING_ALLOWED=NO "BUILD_SHA=${GITHUB_SHA::7}" 2>&1 | tee build/archive.log \
-            | grep --line-buffered -E '^[0-9:]+ |error:|warning: .*\.swift|\*\* ' || { grep -B2 -A6 'error:' build/archive.log | head -80; exit 1; }
-      - name: Package and inspect
-        run: |
-          set -o pipefail
-          sha=${GITHUB_SHA::7}
-          node scripts/run.mjs 240 node scripts/package.mjs 2>&1 | tee build/package.log
-          { node scripts/inspect-ipa.mjs build/BodyTracker.ipa $sha && node scripts/inspect-ipa.mjs build/BodyTracker-phone-only.ipa $sha --phone-only \
-            && node scripts/inspect-ipa.mjs build/BodyTracker-ask.ipa $sha --ask && node scripts/inspect-ipa.mjs build/BodyTracker-unsigned.ipa $sha --unsigned; } | tee build/ipa-report.txt
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ipa
-          path: |
-            build/*.ipa
-            build/ipa-report.txt
-            build/*.log
 
   phone-simulator:
     needs: web
